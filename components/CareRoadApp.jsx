@@ -1,0 +1,1765 @@
+"use client";
+
+import { useState, useMemo, useEffect } from "react";
+import dynamic from "next/dynamic";
+import { REGION_GEO } from "@/lib/grid";
+
+const MapView = dynamic(() => import("./MapView"), { ssr: false });
+import {
+  UtensilsCrossed, Footprints, Car, Star, Sparkles,
+  AlertTriangle, ShieldCheck, ChevronRight, ChevronDown, Clock,
+  Database, Info, CheckCircle2, Home, MapPin, User,
+  Siren, CalendarClock, Wind, X, Phone, Navigation
+} from "lucide-react";
+
+/* =============================================
+   CareRoad v3 - 만성질환자 안심여행
+   2026 관광데이터 활용 공모전 (지정과제 5)
+
+   [디자인 방향: 2026 트렌드 리서치 반영]
+   1. 리퀴드 글래스: 반투명 블러 헤더/탭바 (iOS 26)
+   2. 고채도 컬러: 헬스 민트-블루 그라디언트
+   3. 마이크로 인터랙션: 탭/펼침 트랜지션, 게이지 링
+   4. 인기앱 문법: 소프트 그레이 배경 + 흰 카드,
+      이모지 스쿼클 아이콘, 큰 숫자 지표 (토스/트리플류)
+
+   [데이터: 100% 무료 API]
+   TourAPI(필수), 무장애여행, 두루누비, 연관관광지,
+   카카오 로컬, 식약처, 기상청, 표준데이터(인증)
+   ============================================= */
+
+/* Quiet Confidence 팔레트 - 신호등 의미론 (그린=안심이 유일한 브랜드 컬러) */
+const C = {
+  primary: "#0E8A6D",
+  mint: "#0E8A6D",
+  grad: "linear-gradient(150deg, #128F6E 0%, #0A5C46 100%)",
+  gradSoft: "rgba(14,138,109,0.09)",
+  bg: "#F6F7F5",
+  card: "#FFFFFF",
+  ink: "#171B21",
+  muted: "#79828D",
+  line: "#EBEEEA",
+  danger: "#E5484D",
+  dangerSoft: "#FCEEEE",
+  safe: "#0E8A6D",
+  safeSoft: "#EAF5F0",
+  warn: "#D97E00",
+};
+
+const FONT = "'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+
+/* 리퀴드 글래스 공통 스타일 */
+const GLASS = {
+  background: "rgba(255,255,255,0.72)",
+  backdropFilter: "blur(20px) saturate(1.6)",
+  WebkitBackdropFilter: "blur(20px) saturate(1.6)",
+};
+
+const DISEASES = [
+  { id: "diabetes", label: "당뇨", emoji: "🩸", tag: "혈당" },
+  { id: "hypertension", label: "고혈압", emoji: "❤️", tag: "나트륨" },
+  { id: "lipid", label: "고지혈증", emoji: "🧈", tag: "지방" },
+  { id: "kidney", label: "신장질환", emoji: "💧", tag: "칼륨" },
+  { id: "heart", label: "심혈관", emoji: "🫀", tag: "심장" },
+  { id: "resp", label: "호흡기", emoji: "🫁", tag: "미세먼지" },
+  { id: "gout", label: "통풍", emoji: "🦶", tag: "퓨린" },
+];
+
+const ALLERGEN_GROUPS = [
+  { group: "곡류 · 견과 · 두류", items: ["메밀", "밀", "땅콩", "호두", "잣", "대두"] },
+  { group: "육류", items: ["돼지고기", "닭고기", "쇠고기"] },
+  { group: "수산물", items: ["고등어", "게", "새우", "오징어", "조개류"] },
+  { group: "기타", items: ["계란", "우유", "복숭아", "토마토", "아황산류"] },
+];
+
+const MOBILITY = [
+  { id: "free", label: "제한 없음", emoji: "🏃" },
+  { id: "light", label: "저강도 선호", emoji: "🚶" },
+  { id: "barrier", label: "무장애 필요", emoji: "♿" },
+];
+
+/* 대상 지역 - TourAPI 지역코드(areaCode·sigunguCode)로 전국 확장 */
+const REGIONS = [
+  { name: "강릉", full: "강원 강릉시", code: "32·1", ready: true },
+  { name: "속초", full: "강원 속초시", code: "32·5" },
+  { name: "경주", full: "경북 경주시", code: "35·2", ready: true },
+  { name: "전주", full: "전북 전주시", code: "37·12" },
+  { name: "여수", full: "전남 여수시", code: "38·13" },
+  { name: "제주", full: "제주 제주시", code: "39·4", ready: true },
+];
+
+/* 프로필 대상 - 본인 또는 동반 가족 (보호자 모드) */
+const SUBJECTS = [
+  { id: "self", label: "본인", emoji: "🙂" },
+  { id: "parent", label: "부모님", emoji: "👨‍🦳" },
+  { id: "spouse", label: "배우자", emoji: "💑" },
+  { id: "child", label: "자녀", emoji: "🧒" },
+];
+
+/* 여행 스타일 (페이스 타입) */
+const PACES = [
+  { id: "loose", label: "루즈하게", emoji: "🐢", desc: "이동 최소 · 휴식 길게" },
+  { id: "normal", label: "균형있게", emoji: "🚶", desc: "기본 페이스" },
+  { id: "busy", label: "알차게", emoji: "⚡", desc: "명소 하나 더" },
+];
+
+const SOURCES = {
+  tour: { label: "TourAPI", color: "#0072FF" },
+  kakao: { label: "카카오", color: "#B8860B" },
+  naver: { label: "네이버", color: "#03C75A" },
+  durunubi: { label: "두루누비", color: "#00A876" },
+  barrier: { label: "무장애정보", color: "#7C3AED" },
+  tmapOpen: { label: "연관관광지", color: "#FF6B6B" },
+};
+
+/* 공식 인증 (전부 무료 공공데이터) */
+const CERTS = {
+  model: { label: "모범음식점", emoji: "🏅", weight: 8 },
+  ansim: { label: "안심식당", emoji: "✅", weight: 6 },
+  hundred: { label: "백년가게", emoji: "🏛️", weight: 7 },
+  safeplace: { label: "식품안심업소", emoji: "🧼", weight: 8 }, /* 구 위생등급 3단계 -> 별5개 단일등급 통합('26) */
+  guide: { label: "미식가이드", emoji: "⭐", weight: 6 },
+};
+
+const CAT_EMOJI = { 한식: "🍚", 중식: "🥟", 일식: "🍣", 양식: "🥗", 카페: "☕" };
+
+/* 관광지 혼잡도 예측 - 한국관광공사 x 티맵모빌리티 개방 데이터(한국관광 데이터랩) 목업
+   실서비스: 관광지 방문자 집중률·혼잡도 예측 데이터로 대체 */
+const CONGESTION = {
+  강릉: { high: [11, 12, 13, 18, 19], note: "주말 경포·초당 일대 혼잡 예측 높음" },
+  경주: { high: [12, 13, 17, 18], note: "황리단길 일대 상시 혼잡 예측" },
+  제주: { high: [12, 13, 16], note: "애월 카페거리 오후 혼잡 예측" },
+};
+
+/* 지금 가면? 신호등 - 확정정보(영업·브레이크) x 혼잡도 예측 결합 */
+function visitStatus(r, regionName) {
+  const h = new Date().getHours();
+  const cong = CONGESTION[regionName] || CONGESTION["강릉"];
+  const hours = (r.info && r.info.hours) || "";
+  const m = hours.match(/(\d{2}):(\d{2})~(\d{2}):(\d{2})/);
+  if (m) {
+    const open = parseInt(m[1], 10), close = parseInt(m[3], 10);
+    if (h < open || h >= close) return { dot: "⚫", t: "지금 영업시간 아님", color: "#79828D" };
+  }
+  const bm = hours.match(/브레이크 (\d{1,2})~(\d{1,2})시/);
+  if (bm && h >= parseInt(bm[1], 10) && h < parseInt(bm[2], 10))
+    return { dot: "🔴", t: "브레이크타임", color: "#E5484D" };
+  if (cong.high.includes(h)) return { dot: "🟡", t: "붐빌 시간 - 피크 회피 추천", color: "#D97E00" };
+  return { dot: "🟢", t: "지금 한산할 시간", color: "#0E8A6D" };
+}
+
+/* ---------- 목업 데이터 ---------- */
+const RESTAURANTS = [
+  {
+    id: 1, verified: "owner", name: "초당 순두부마을", lat: 37.791, lng: 128.917, info: { addr: "강릉시 초당순두부길 77", tel: "033-652-0001", hours: "07:00~19:30", closed: "둘째 화요일 휴무", price: "9,000~14,000원" }, cat: "한식", area: "초당동", dist: "1.2km", rating: 4.6,
+    sources: ["tour", "kakao", "naver"], certs: ["model", "hundred", "safeplace"],
+    features: ["저염 조리 요청 가능", "당뇨 식단 상담", "무장애 출입구"],
+    menus: [
+      { name: "순두부백반", allergens: ["대두"], sodium: "낮음", sugar: "낮음" },
+      { name: "얼큰순두부", allergens: ["대두", "조개류"], sodium: "높음", sugar: "낮음" },
+      { name: "감자전", allergens: [], sodium: "보통", sugar: "낮음" },
+    ],
+    walkId: 1,
+  },
+  {
+    id: 2, verified: "crowd", name: "바다뜰 생선구이", lat: 37.772, lng: 128.951, info: { addr: "강릉시 창해로 210", tel: "033-653-1002", hours: "10:30~21:00 · 브레이크 15~17시", closed: "수요일 휴무", price: "12,000~18,000원" }, cat: "한식", area: "안목해변", dist: "3.4km", rating: 4.4,
+    sources: ["kakao"], certs: ["ansim", "safeplace"],
+    features: ["구이 위주 저당식", "개별 반찬 조절"],
+    menus: [
+      { name: "고등어구이 정식", allergens: ["고등어"], sodium: "보통", sugar: "낮음" },
+      { name: "가자미조림", allergens: [], sodium: "높음", sugar: "보통" },
+      { name: "새우튀김", allergens: ["새우", "밀", "계란"], sodium: "보통", sugar: "낮음" },
+    ],
+    walkId: 2,
+  },
+  {
+    id: 3, verified: "owner", name: "그린테이블 샐러드키친", lat: 37.765, lng: 128.896, info: { addr: "강릉시 교동광장로 15", tel: "033-644-2003", hours: "10:00~20:00", closed: "연중무휴", price: "11,000~15,000원" }, cat: "양식", area: "교동", dist: "2.1km", rating: 4.7,
+    sources: ["kakao", "naver"], certs: ["ansim", "safeplace"],
+    features: ["영양성분 표기", "저당 드레싱", "알러지 커스텀"],
+    menus: [
+      { name: "닭가슴살 샐러드", allergens: ["닭고기"], sodium: "낮음", sugar: "낮음" },
+      { name: "리코타 치즈 볼", allergens: ["우유", "밀"], sodium: "낮음", sugar: "보통" },
+      { name: "두부 포케", allergens: ["대두"], sodium: "낮음", sugar: "낮음" },
+    ],
+    walkId: 4,
+  },
+  {
+    id: 4, verified: "crowd", name: "송정 메밀막국수", lat: 37.771, lng: 128.933, info: { addr: "강릉시 송정길 33", tel: "033-655-3004", hours: "11:00~19:00", closed: "월요일 휴무", price: "8,000~12,000원" }, cat: "한식", area: "송정동", dist: "4.0km", rating: 4.3,
+    sources: ["tour", "kakao"], certs: ["hundred"],
+    features: ["비빔 / 물 선택", "면수 제공"],
+    menus: [
+      { name: "물막국수", allergens: ["메밀", "밀"], sodium: "보통", sugar: "보통" },
+      { name: "수육", allergens: ["돼지고기"], sodium: "낮음", sugar: "낮음" },
+      { name: "감자옹심이", allergens: [], sodium: "보통", sugar: "낮음" },
+    ],
+    walkId: 3,
+  },
+  {
+    id: 5, verified: "owner", name: "카페 마루 무설탕 베이커리", lat: 37.752, lng: 128.892, info: { addr: "강릉시 경강로 2021", tel: "033-641-4005", hours: "09:00~21:00", closed: "연중무휴", price: "5,000~9,000원" }, cat: "카페", area: "명주동", dist: "0.8km", rating: 4.8,
+    sources: ["kakao", "naver"], certs: ["safeplace"],
+    features: ["무설탕 베이커리", "혈당지수 표기", "디카페인"],
+    menus: [
+      { name: "통밀 무설탕 스콘", allergens: ["밀", "우유", "계란"], sodium: "낮음", sugar: "낮음" },
+      { name: "아몬드 크림라떼", allergens: ["우유"], sodium: "낮음", sugar: "보통" },
+      { name: "무설탕 인절미", allergens: ["대두"], sodium: "낮음", sugar: "낮음" },
+    ],
+    walkId: 4,
+  },
+  {
+    id: 6, verified: "owner", name: "한정식 소반", lat: 37.764, lng: 128.905, info: { addr: "강릉시 강릉대로 120", tel: "033-646-5006", hours: "11:30~21:00 · 예약 우선", closed: "일요일 휴무", price: "15,000~28,000원" }, cat: "한식", area: "포남동", dist: "2.9km", rating: 4.5,
+    sources: ["tour"], certs: ["model", "ansim", "guide"],
+    features: ["저염 한상 코스", "어르신 동반 좌석", "무장애 화장실"],
+    menus: [
+      { name: "저염 보리굴비 정식", allergens: [], sodium: "보통", sugar: "낮음" },
+      { name: "들깨 버섯탕", allergens: [], sodium: "낮음", sugar: "낮음" },
+      { name: "간장게장 추가", allergens: ["게"], sodium: "높음", sugar: "보통" },
+    ],
+    walkId: 1,
+  },
+  {
+    id: 7, verified: "crowd", name: "만리향 강릉본점", lat: 37.757, lng: 128.898, info: { addr: "강릉시 옥천로 45", tel: "033-648-6007", hours: "11:00~20:30", closed: "화요일 휴무", price: "8,000~15,000원" }, cat: "중식", area: "옥천동", dist: "1.7km", rating: 4.2,
+    sources: ["kakao"], certs: ["ansim"],
+    features: ["기름 적게 조리 요청", "저염 소스 선택"],
+    menus: [
+      { name: "삼선짬뽕", allergens: ["조개류", "오징어", "새우", "밀"], sodium: "높음", sugar: "낮음" },
+      { name: "고추잡채(밥)", allergens: ["돼지고기", "대두"], sodium: "보통", sugar: "낮음" },
+      { name: "계란볶음밥", allergens: ["계란"], sodium: "보통", sugar: "낮음" },
+    ],
+    walkId: 4,
+  },
+  {
+    id: 8, verified: "owner", name: "스시코우 강릉", lat: 37.768, lng: 128.9, info: { addr: "강릉시 하슬라로 88", tel: "033-642-7008", hours: "11:30~21:30 · 브레이크 15~17시", closed: "월요일 휴무", price: "13,000~35,000원" }, cat: "일식", area: "교동", dist: "2.4km", rating: 4.6,
+    sources: ["tour", "kakao", "naver"], certs: ["safeplace", "guide"],
+    features: ["저당 사리 선택", "간장 저염 옵션", "알러지 재료 제외 주문"],
+    menus: [
+      { name: "연어 사케동", allergens: [], sodium: "보통", sugar: "낮음" },
+      { name: "모둠초밥 10P", allergens: ["새우", "고등어", "계란"], sodium: "보통", sugar: "보통" },
+      { name: "냉우동", allergens: ["밀", "대두"], sodium: "높음", sugar: "보통" },
+    ],
+    walkId: 3,
+  },
+];
+
+const WALKS = [
+  { id: 1, name: "경포호 순환 산책로", emoji: "🌊", len: "4.3km", time: "65분", slope: "평지", barrierFree: true, detail: { lat: 37.795, lng: 128.908, start: "경포호 주차장 (무료 200면)", points: ["0.0km 출발 - 경포호 광장", "1.1km 벤치 쉼터·그늘막", "2.2km 공중화장실·매점", "3.4km 습지 데크 전망대", "4.3km 도착 - 출발점 복귀"], tip: "전 구간 평지 데크 - 휠체어 통행 가능" }, note: "식후 혈당 관리에 좋은 완전 평지 코스", src: "durunubi" },
+  { id: 2, name: "안목 해변 데크길", emoji: "🏖️", len: "1.8km", time: "30분", slope: "평지", barrierFree: true, detail: { lat: 37.772, lng: 128.951, start: "안목커피거리 공영주차장", points: ["0.0km 커피거리 입구", "0.7km 공중화장실", "1.2km 해변 전망 벤치", "1.8km 도착 - 방파제"], tip: "전체 데크 - 바람 강한 날 체감온도 주의" }, note: "휠체어와 보행보조기 통행 가능한 데크", src: "barrier" },
+  { id: 3, name: "송정 솔숲길", emoji: "🌲", len: "2.6km", time: "45분", slope: "완만", barrierFree: false, detail: { lat: 37.776, lng: 128.936, start: "송정해변 입구 (시내버스 202)", points: ["0.0km 솔숲 입구 (화장실 여기만)", "0.9km 흙길 구간 시작", "1.6km 벤치·그늘 쉼터", "2.6km 해변 출구"], tip: "우천 후 흙길 미끄럼 주의" }, note: "그늘 많은 흙길, 여름 산책 추천", src: "durunubi" },
+  { id: 4, name: "명주동 골목 문화길", emoji: "🏘️", len: "1.2km", time: "25분", slope: "완만", barrierFree: true, detail: { lat: 37.752, lng: 128.891, start: "명주예술마당 앞", points: ["0.0km 명주예술마당", "0.4km 카페골목·약국", "0.8km 공중화장실", "1.2km 대도호부 관아"], tip: "중간 이탈이 쉬워 컨디션 따라 단축 가능" }, note: "카페와 약국 인접, 짧은 저강도 코스", src: "tour" },
+];
+
+const DRIVES = [
+  { id: 1, name: "경포호 - 주문진 해안", emoji: "🌅", time: "왕복 1시간 20분", stops: ["경포호", "사천진 해변", "주문진 수산시장"], detail: { dist: "38km", stops: [{ name: "경포호", lat: 37.795, lng: 128.908, stay: "20분", note: "호수 전망·화장실" }, { name: "사천진 해변", lat: 37.84, lng: 128.879, stay: "30분", note: "해변 산책·카페" }, { name: "주문진 수산시장", lat: 37.892, lng: 128.83, stay: "40분", note: "시장 내 계단 있음" }], caution: "주말 오후 주문진 방면 정체 - 오전 출발 권장" }, note: "정차 지점마다 화장실과 휴게시설 확인됨", tags: ["free", "light", "barrier"] },
+  { id: 2, name: "대관령 목장 힐링", emoji: "🐑", time: "왕복 2시간", stops: ["하늘목장", "삼양라운드힐", "횡계 시내"], detail: { dist: "52km", stops: [{ name: "하늘목장", lat: 37.687, lng: 128.754, stay: "60분", note: "셔틀 이용 시 도보 최소화" }, { name: "삼양라운드힐", lat: 37.66, lng: 128.71, stay: "40분", note: "완만한 산책로" }, { name: "횡계 시내", lat: 37.677, lng: 128.716, stay: "30분", note: "식사·약국" }], caution: "고도 700m - 급경사 도보 자제, 서늘한 겉옷 준비" }, note: "고도 변화 있음 - 심혈관 질환자는 무리한 도보 자제", tags: ["free", "light"] },
+  { id: 3, name: "정동진 일출 로드", emoji: "🚂", time: "왕복 1시간 40분", stops: ["정동진역", "썬크루즈 전망대", "심곡 바다부채길"], detail: { dist: "46km", stops: [{ name: "정동진역", lat: 37.691, lng: 129.034, stay: "30분", note: "해변 바로 앞 승강장" }, { name: "썬크루즈 전망대", lat: 37.686, lng: 129.031, stay: "40분", note: "엘리베이터 있음" }, { name: "심곡 바다부채길 입구", lat: 37.674, lng: 129.043, stay: "20분", note: "전망만 - 부채길 도보는 별도 체력 필요" }], caution: "일출 시간대 공복 이동 - 간식·물 지참" }, note: "이른 아침 공복 이동 시 간식 지참 알림 제공", tags: ["free"] },
+];
+
+/* 안심 인프라 목업 - 심평원 병원약국 / E-Gen 응급의료 / 공중화장실 표준데이터 (전부 무료) */
+const INFRA = {
+  pharmacies: [
+    { name: "온누리약국", dist: "0.4km", open: "~22:00", night: false },
+    { name: "참사랑약국", dist: "1.1km", open: "24시간", night: true },
+  ],
+  er: { name: "강릉아산병원 응급의료센터", dist: "7.2km", open: "24시간" },
+  dialysis: { name: "강릉동인병원 인공신장실", dist: "5.8km", open: "예약제 · 여행투석 가능" },
+  toilets: 14,
+};
+
+/* 질환별 복용약 표기 (SOS 카드용) */
+const MEDS = {
+  diabetes: "혈당강하제", hypertension: "혈압약", lipid: "지질강하제(스타틴)",
+  kidney: "신장 관련 처방약", heart: "항혈전제", resp: "흡입제(천식·COPD)", gout: "요산저하제",
+};
+
+/* 날씨 시나리오 - 실서비스: 기상청 단기예보 + 에어코리아 대기오염정보 (무료)
+   격자좌표(nx,ny) 기반 getVilageFcst + getCtprvnRltmMesureDnsty 연동 지점 */
+const WEATHER = {
+  sunny: { label: "맑음", emoji: "☀️", temp: "24°", pm: "좋음", outdoor: "all", tone: "safe", banner: "야외 활동 좋은 날이에요", tip: null },
+  rain: { label: "비", emoji: "🌧️", temp: "21°", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길 낙상 주의 - 실내 위주 동선" },
+  dust: { label: "미세먼지 나쁨", emoji: "😷", temp: "23°", pm: "나쁨", outdoor: "none", tone: "danger", banner: "호흡기 보호를 위해 실내 코스로 바꿨어요", tip: "😷 심혈관·호흡기 질환자는 외출 자제 권고" },
+  heat: { label: "폭염", emoji: "🥵", temp: "34°", pm: "보통", outdoor: "morning", tone: "warn", banner: "한낮 야외 활동을 피하도록 조정했어요", tip: "🥤 당뇨 환자 탈수 주의 - 수분 자주 보충" },
+};
+
+/* 우천·미세먼지 대체 실내 코스 - TourAPI 문화시설(14) 연동 지점 */
+const INDOOR = [
+  { name: "참소리 축음기·에디슨 박물관", emoji: "🎼", sub: "실내 관람 60분 · 계단 적음" },
+  { name: "강릉 중앙시장 실내 장보기", emoji: "🧺", sub: "지붕 있는 시장 · 가벼운 걷기" },
+  { name: "하슬라아트월드 실내관", emoji: "🖼️", sub: "실내 미술관 · 엘리베이터 있음" },
+];
+
+const TONE = {
+  safe: { fg: "#0E8A6D", bg: "#EAF5F0" },
+  danger: { fg: "#E5484D", bg: "#FCEEEE" },
+  warn: { fg: "#D97E00", bg: "#FBF1E3" },
+  primary: { fg: "#2E6FD8", bg: "#EDF3FC" }, /* 비 예보 전용 블루 */
+};
+
+/* 날짜별 예보 목업 - 실서비스 3단계 예보 체계:
+   [단기] D+0~3 : 기상청 단기예보 (시간 단위, 신뢰도 높음)
+   [중기] D+4~10: 기상청 중기육상·중기기온예보 (오전/오후 단위)
+   [평년] D+11~ : 기후 평년값 기반 잠정 일정 → 출발 3일 전 단기예보로 자동 재구성 */
+const FORECAST = [
+  { label: "오늘", date: "7.17 금", w: "sunny", tier: "short" },
+  { label: "내일", date: "7.18 토", w: "rain", tier: "short" },
+  { label: "모레", date: "7.19 일", w: "heat", tier: "short" },
+  { label: "", date: "7.20 월", w: "dust", tier: "short" },
+  { label: "", date: "7.21 화", w: "sunny", tier: "mid" },
+  { label: "", date: "7.22 수", w: "rain", tier: "mid" },
+  { label: "", date: "7.23 목", w: "sunny", tier: "mid" },
+  { label: "", date: "7.24 금", w: "sunny", tier: "mid" },
+  { label: "", date: "7.25 토", w: "rain", tier: "mid" },
+  { label: "", date: "7.26 일", w: "heat", tier: "mid" },
+  { label: "", date: "7.27 월", w: "sunny", tier: "avg" },
+  { label: "", date: "7.28 화", w: "sunny", tier: "avg" },
+  { label: "", date: "7.29 수", w: "sunny", tier: "avg" },
+  { label: "", date: "7.30 목", w: "sunny", tier: "avg" },
+];
+
+/* 예보 단계별 신뢰도 표시 */
+const TIER_INFO = {
+  short: { name: "단기예보", conf: "신뢰도 높음", fg: "#0E8A6D", bg: "#EAF5F0" },
+  mid: { name: "중기예보", conf: "신뢰도 보통 · 출발 3일 전 자동 재확인", fg: "#D97E00", bg: "#FBF1E3" },
+  avg: { name: "평년 기후 기반", conf: "잠정 일정 · 예보 확정 시 자동 갱신", fg: "#79828D", bg: "#F1F2F0" },
+};
+
+/* 여행 뽑기 조합 이름 */
+const COMBO_NAMES = [
+  "🌊 바다 힐링 코스", "🍚 노포 미식 코스", "🌲 숲속 슬로우 코스",
+  "🎨 감성 문화 코스", "🌅 로맨틱 뷰 코스", "🧘 완전 무리제로 코스",
+];
+
+/* ---------- 지역별 데모 데이터 (경주 / 제주) ---------- */
+const GJ_RESTAURANTS = [
+  {
+    id: 101, verified: "owner", name: "교리김밥 본점", lat: 35.837, lng: 129.211, info: { addr: "경주시 첨성로 99", tel: "054-772-1009", hours: "08:00~18:00 · 재료 소진 시 마감", closed: "화요일 휴무", price: "4,500~7,000원" }, cat: "한식", area: "황남동", dist: "0.9km", rating: 4.5,
+    sources: ["tour", "kakao"], certs: ["hundred", "ansim"],
+    features: ["주문 시 재료 제외 가능", "가벼운 간편식 위주"],
+    menus: [
+      { name: "계란김밥", allergens: ["계란", "밀"], sodium: "보통", sugar: "낮음" },
+      { name: "잔치국수", allergens: ["밀", "계란"], sodium: "높음", sugar: "낮음" },
+      { name: "우엉김밥", allergens: ["밀", "대두"], sodium: "보통", sugar: "낮음" },
+    ],
+    walkId: 101,
+  },
+  {
+    id: 102, verified: "crowd", name: "황남면옥", lat: 35.835, lng: 129.21, info: { addr: "경주시 포석로 120", tel: "054-773-2010", hours: "11:00~20:00", closed: "수요일 휴무", price: "9,000~14,000원" }, cat: "한식", area: "황남동", dist: "1.1km", rating: 4.4,
+    sources: ["tour"], certs: ["model"],
+    features: ["저염 육수 요청 가능", "좌식·입식 좌석 선택"],
+    menus: [
+      { name: "물냉면", allergens: ["메밀", "밀", "계란"], sodium: "보통", sugar: "보통" },
+      { name: "수육", allergens: ["돼지고기"], sodium: "낮음", sugar: "낮음" },
+      { name: "들기름 막국수", allergens: ["메밀"], sodium: "낮음", sugar: "낮음" },
+    ],
+    walkId: 102,
+  },
+  {
+    id: 103, verified: "owner", name: "황리단길 티하우스", lat: 35.837, lng: 129.209, info: { addr: "경주시 사정로57번길 12", tel: "054-774-3011", hours: "10:30~21:00", closed: "연중무휴", price: "6,000~10,000원" }, cat: "카페", area: "황남동", dist: "0.7km", rating: 4.7,
+    sources: ["kakao", "naver"], certs: ["safeplace"],
+    features: ["무설탕 전통차", "혈당 부담 낮은 디저트"],
+    menus: [
+      { name: "무설탕 쌍화차", allergens: ["잣"], sodium: "낮음", sugar: "낮음" },
+      { name: "대추라떼", allergens: ["우유"], sodium: "낮음", sugar: "보통" },
+      { name: "현미 누룽지 스낵", allergens: [], sodium: "낮음", sugar: "낮음" },
+    ],
+    walkId: 101,
+  },
+];
+const GJ_WALKS = [
+  { id: 101, name: "대릉원 돌담길", emoji: "🏯", len: "1.6km", time: "30분", slope: "평지", barrierFree: true, detail: { lat: 35.838, lng: 129.209, start: "대릉원 정문 주차장", points: ["0.0km 정문 매표소", "0.6km 공중화장실", "1.0km 목련 포토스팟", "1.6km 후문 출구"], tip: "그늘 적음 - 모자와 물 필수" }, note: "고분 사이 완전 평지 - 그늘이 적어 모자 필수", src: "tour" },
+  { id: 102, name: "동궁과 월지 수변길", emoji: "🌙", len: "1.2km", time: "25분", slope: "평지", barrierFree: true, detail: { lat: 35.835, lng: 129.226, start: "동궁과 월지 주차장", points: ["0.0km 매표소", "0.5km 연못 데크 구간", "1.2km 출구"], tip: "야간 개장 - 저녁 식후 산책 최적" }, note: "야간 조명이 예쁜 저녁 식후 산책 명소", src: "durunubi" },
+  { id: 103, name: "남산 삼릉숲길", emoji: "🌲", len: "2.8km", time: "55분", slope: "완만", barrierFree: false, detail: { lat: 35.803, lng: 129.203, start: "삼릉 주차장 (시내버스 500)", points: ["0.0km 삼릉 입구·지팡이 대여", "1.3km 솔숲 벤치", "2.8km 삼불사 회차점"], tip: "완만한 오르막 - 무릎 불편 시 편도 후 회차 권장" }, note: "솔숲 흙길 - 입구에 지팡이 대여소 있음", src: "durunubi" },
+];
+const GJ_DRIVES = [
+  { id: 101, name: "보문호수 순환", emoji: "🏞️", time: "왕복 50분", stops: ["보문정", "경주월드 앞", "보문호 전망쉼터"], detail: { dist: "17km", stops: [{ name: "보문정", lat: 35.842, lng: 129.283, stay: "20분", note: "호수 정자 전망" }, { name: "경주월드 앞", lat: 35.834, lng: 129.288, stay: "15분", note: "포토스팟" }, { name: "보문호 전망쉼터", lat: 35.849, lng: 129.29, stay: "20분", note: "화장실·매점" }], caution: "벚꽃철 주말 정체" }, note: "정차 쉼터마다 화장실 확인됨", tags: ["free", "light", "barrier"] },
+  { id: 102, name: "감포 바다 드라이브", emoji: "🌊", time: "왕복 1시간 50분", stops: ["감은사지", "문무대왕릉", "감포항"], detail: { dist: "64km", stops: [{ name: "감은사지", lat: 35.741, lng: 129.47, stay: "30분", note: "평지 잔디" }, { name: "문무대왕릉", lat: 35.727, lng: 129.475, stay: "30분", note: "해변 자갈길 - 지팡이 권장" }, { name: "감포항", lat: 35.805, lng: 129.503, stay: "40분", note: "회센터·화장실" }], caution: "장거리 - 1시간마다 정차 스트레칭 권장" }, note: "장거리 - 중간 휴게 2회 권장", tags: ["free", "light"] },
+];
+const GJ_INFRA = {
+  pharmacies: [
+    { name: "황남온누리약국", dist: "0.5km", open: "~21:00", night: false },
+    { name: "경주중앙약국", dist: "1.3km", open: "24시간", night: true },
+  ],
+  er: { name: "동국대 경주병원 응급의료센터", dist: "4.1km", open: "24시간" },
+  dialysis: { name: "경주 프라임병원 인공신장실", dist: "3.6km", open: "예약제 · 여행투석 가능" },
+  toilets: 11,
+};
+const GJ_INDOOR = [
+  { name: "국립경주박물관", emoji: "🏺", sub: "실내 관람 90분 · 휠체어 대여" },
+  { name: "경주솔거미술관", emoji: "🖼️", sub: "실내 미술관 · 계단 적음" },
+  { name: "황리단길 실내 공방거리", emoji: "🧶", sub: "지붕 있는 골목 - 가벼운 걷기" },
+];
+
+const JJ_RESTAURANTS = [
+  {
+    id: 201, verified: "crowd", name: "올레국수", lat: 33.489, lng: 126.498, info: { addr: "제주시 연북로 45", tel: "064-742-1012", hours: "09:00~19:00", closed: "일요일 휴무", price: "8,000~11,000원" }, cat: "한식", area: "제주시 연동", dist: "1.4km", rating: 4.5,
+    sources: ["kakao"], certs: ["ansim"],
+    features: ["면 적게 옵션", "국물 간 조절 가능"],
+    menus: [
+      { name: "고기국수", allergens: ["돼지고기", "밀"], sodium: "높음", sugar: "낮음" },
+      { name: "비빔국수", allergens: ["밀", "대두"], sodium: "보통", sugar: "보통" },
+      { name: "돔베고기(수육)", allergens: ["돼지고기"], sodium: "낮음", sugar: "낮음" },
+    ],
+    walkId: 201,
+  },
+  {
+    id: 202, verified: "owner", name: "해녀의 밥상", lat: 33.556, lng: 126.796, info: { addr: "제주시 구좌읍 해맞이해안로 210", tel: "064-783-2013", hours: "10:00~20:00 · 예약 권장", closed: "둘째·넷째 월요일 휴무", price: "15,000~30,000원" }, cat: "한식", area: "구좌읍", dist: "6.2km", rating: 4.8,
+    sources: ["tour", "naver"], certs: ["model", "guide"],
+    features: ["해산물 알러지 사전 확인", "저염 해초 반찬"],
+    menus: [
+      { name: "전복 뚝배기", allergens: ["조개류"], sodium: "보통", sugar: "낮음" },
+      { name: "옥돔구이 정식", allergens: [], sodium: "보통", sugar: "낮음" },
+      { name: "성게미역국", allergens: [], sodium: "낮음", sugar: "낮음" },
+    ],
+    walkId: 202,
+  },
+  {
+    id: 203, verified: "owner", name: "한담 오션뷰 티카페", lat: 33.464, lng: 126.31, info: { addr: "제주시 애월로1길 25", tel: "064-799-3014", hours: "10:00~20:00", closed: "연중무휴", price: "6,500~12,000원" }, cat: "카페", area: "애월읍", dist: "8.1km", rating: 4.6,
+    sources: ["kakao", "naver"], certs: ["safeplace"],
+    features: ["무설탕 한라봉차", "저당 디저트"],
+    menus: [
+      { name: "무설탕 한라봉차", allergens: [], sodium: "낮음", sugar: "낮음" },
+      { name: "녹차라떼", allergens: ["우유"], sodium: "낮음", sugar: "보통" },
+      { name: "오트밀 쿠키", allergens: ["밀"], sodium: "낮음", sugar: "보통" },
+    ],
+    walkId: 203,
+  },
+];
+const JJ_WALKS = [
+  { id: 201, name: "용두암 해안 산책로", emoji: "🌊", len: "1.1km", time: "20분", slope: "평지", barrierFree: true, detail: { lat: 33.516, lng: 126.512, start: "용두암 공영주차장", points: ["0.0km 용두암 전망대", "0.5km 공중화장실", "1.1km 용연구름다리"], tip: "짧은 코스 - 강풍 시 모자 고정" }, note: "짧고 평탄한 해안 데크 - 바람 강한 날 주의", src: "barrier" },
+  { id: 202, name: "함덕 해변 데크길", emoji: "🏖️", len: "1.5km", time: "28분", slope: "평지", barrierFree: true, detail: { lat: 33.543, lng: 126.669, start: "함덕해수욕장 주차장", points: ["0.0km 해변 데크 시작", "0.7km 카페·화장실", "1.5km 서우봉 입구 회차"], tip: "서우봉 오르막 구간은 코스 제외 - 데크까지만 무장애" }, note: "에메랄드빛 바다를 따라 걷는 무장애 데크", src: "durunubi" },
+  { id: 203, name: "애월 한담 해안산책로", emoji: "🌅", len: "1.8km", time: "35분", slope: "완만", barrierFree: false, detail: { lat: 33.464, lng: 126.309, start: "한담공원 주차장 (협소 - 오전 방문 권장)", points: ["0.0km 한담공원", "0.9km 계단 구간 주의", "1.8km 곽지 방면 전망 회차"], tip: "일부 계단 - 보행보조기 비권장" }, note: "노을 명소 - 일부 구간 계단 있음", src: "durunubi" },
+];
+const JJ_DRIVES = [
+  { id: 201, name: "애월 해안도로", emoji: "🌅", time: "왕복 1시간", stops: ["용두암", "이호테우 해변", "애월 한담"], detail: { dist: "24km", stops: [{ name: "용두암", lat: 33.516, lng: 126.512, stay: "20분", note: "전망대 평지" }, { name: "이호테우 해변", lat: 33.498, lng: 126.453, stay: "30분", note: "목마등대 포토스팟" }, { name: "애월 한담", lat: 33.464, lng: 126.309, stay: "40분", note: "카페 휴식" }], caution: "주말 한담 주차 혼잡 - 오전 권장" }, note: "정차 포인트마다 카페와 화장실이 많아요", tags: ["free", "light", "barrier"] },
+  { id: 202, name: "1100도로 숲 드라이브", emoji: "🌲", time: "왕복 1시간 40분", stops: ["어승생악 입구", "1100고지 습지", "서귀포 자연휴양림"], detail: { dist: "44km", stops: [{ name: "어승생악 입구", lat: 33.398, lng: 126.494, stay: "20분", note: "주차 후 전망만" }, { name: "1100고지 습지", lat: 33.357, lng: 126.463, stay: "30분", note: "습지 데크 평탄" }, { name: "서귀포 자연휴양림", lat: 33.312, lng: 126.459, stay: "60분", note: "무장애 데크 코스 있음" }], caution: "고도 1100m - 시내보다 5도 이상 낮음, 겉옷 필수" }, note: "고도 변화 큼 - 심혈관 질환자는 정차 시 급경사 도보 자제", tags: ["free"] },
+];
+const JJ_INFRA = {
+  pharmacies: [
+    { name: "연동 온누리약국", dist: "0.6km", open: "~22:00", night: false },
+    { name: "제주 24시약국", dist: "2.0km", open: "24시간", night: true },
+  ],
+  er: { name: "제주대학교병원 응급의료센터", dist: "3.8km", open: "24시간" },
+  dialysis: { name: "제주 한마음병원 인공신장실", dist: "4.5km", open: "예약제 · 여행투석 가능" },
+  toilets: 18,
+};
+const JJ_INDOOR = [
+  { name: "제주민속자연사박물관", emoji: "🗿", sub: "실내 관람 70분 · 엘리베이터 있음" },
+  { name: "넥슨컴퓨터박물관", emoji: "🕹️", sub: "실내 체험형 - 앉아 쉬는 공간 많음" },
+  { name: "아쿠아플라넷 제주", emoji: "🐠", sub: "대형 실내 수족관 - 휠체어 대여" },
+];
+
+/* 지역별 데이터 라우팅 - 실서비스: TourAPI areaCode 파라미터 하나로 대체 */
+const REGION_DATA = {
+  강릉: { restaurants: RESTAURANTS, walks: WALKS, drives: DRIVES, infra: INFRA, indoor: INDOOR },
+  경주: { restaurants: GJ_RESTAURANTS, walks: GJ_WALKS, drives: GJ_DRIVES, infra: GJ_INFRA, indoor: GJ_INDOOR },
+  제주: { restaurants: JJ_RESTAURANTS, walks: JJ_WALKS, drives: JJ_DRIVES, infra: JJ_INFRA, indoor: JJ_INDOOR },
+};
+
+const sodiumTone = (s) => (s === "높음" ? C.danger : s === "보통" ? C.warn : C.safe);
+
+function calcSafety(r, profile) {
+  const { allergens, diseases, mobility } = profile;
+  const conflict = r.menus.filter((m) => m.allergens.some((a) => allergens.includes(a)));
+  let score = 55 + r.features.length * 6 + (r.menus.length - conflict.length) * 4;
+  const reasons = [];
+  if (conflict.length === 0 && allergens.length > 0) reasons.push("전 메뉴가 내 알러지와 무관해요");
+  if (diseases.includes("hypertension")) {
+    score -= r.menus.filter((m) => m.sodium === "높음").length * 7;
+    if (r.features.find((f) => f.includes("저염"))) { score += 8; reasons.push("저염 조리에 대응할 수 있어요"); }
+  }
+  if (diseases.includes("diabetes")) {
+    score += r.menus.filter((m) => m.sugar === "낮음").length * 2;
+    if (r.features.some((f) => f.includes("당") || f.includes("혈당"))) reasons.push("혈당 친화 메뉴가 있어요");
+  }
+  if (diseases.includes("lipid")) {
+    score -= r.menus.filter((m) => m.name.includes("튀김")).length * 6;
+    if (r.features.some((f) => f.includes("구이"))) { score += 6; reasons.push("튀김 대신 구이 위주예요"); }
+  }
+  if (mobility === "barrier" && r.features.some((f) => f.includes("무장애"))) {
+    score += 10; reasons.push("무장애 시설이 확인됐어요");
+  }
+  (r.certs || []).forEach((c) => { score += CERTS[c].weight; });
+  if ((r.certs || []).length >= 2) reasons.push("공식 인증 " + r.certs.length + "종 보유");
+  score = Math.max(35, Math.min(98, score - conflict.length * 10));
+  return { score, conflict, reasons };
+}
+
+function pickWalk(profile, walks) {
+  const pool = profile.mobility === "barrier" ? walks.filter((w) => w.barrierFree) : walks;
+  return [...pool].sort((a, b) =>
+    profile.mobility !== "free" ? parseFloat(a.len) - parseFloat(b.len) : parseFloat(b.len) - parseFloat(a.len)
+  )[0];
+}
+
+/* 하루 풀코스 자동 생성 - 만성질환 페이스 원칙:
+   하루 2~3곳 / 식사시간 고정(혈당) / 오후 휴식 슬롯 / 저강도 우선 */
+function buildPlan(profile, scored, seed, wKey, pace, data) {
+  const w = WEATHER[wKey];
+  const safe = scored.filter((r) => r.safety.conflict.length === 0);
+  const foods = safe.length >= 2 ? safe : scored;
+  const mains = foods.filter((r) => r.cat !== "카페");
+  const lunch = mains[seed % mains.length];
+  const dinnerPool = mains.filter((r) => r.id !== lunch.id);
+  const dinner = dinnerPool[(seed + 1) % dinnerPool.length] || lunch;
+  const cafes = foods.filter((r) => r.cat === "카페");
+  const cafe = cafes.length ? cafes[seed % cafes.length] : null;
+  const walkPool = profile.mobility === "barrier" ? data.walks.filter((x) => x.barrierFree) : data.walks;
+  const shortWalks = [...walkPool].sort((a, b) => parseFloat(a.len) - parseFloat(b.len));
+  const morning = shortWalks[seed % shortWalks.length];
+  const afterLunch = data.walks.find((x) => x.id === lunch.walkId && (profile.mobility !== "barrier" || x.barrierFree)) || shortWalks[0];
+  const drivePool = data.drives.filter((d) => d.tags.includes(profile.mobility));
+  const drive = (drivePool.length ? drivePool : data.drives)[seed % (drivePool.length || data.drives.length)];
+  const indoorA = data.indoor[seed % data.indoor.length];
+  const indoorB = data.indoor[(seed + 1) % data.indoor.length];
+
+  /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 */
+  const slot1 =
+    w.outdoor === "all"
+      ? { time: "09:30", emoji: morning.emoji, title: "가벼운 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 경사 " + morning.slope, note: "🚻 코스 주변 공중화장실 표시됨", bg: "#E9FAF4" }
+      : w.outdoor === "morning"
+      ? { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 폭염 전 이른 시간", note: w.tip, bg: "#FFF4E8" }
+      : { time: "10:00", emoji: indoorA.emoji, title: "실내 관람 · " + indoorA.name, sub: indoorA.sub, note: w.tip, bg: "#EAF3FF" };
+
+  /* 식후 슬롯: 야외 불가 시 실내 걷기로 대체 */
+  const slot3 =
+    w.outdoor === "all"
+      ? { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: afterLunch.len + " · " + afterLunch.time + (afterLunch.barrierFree ? " · ♿ 무장애" : ""), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" }
+      : { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" };
+
+  const driveNote =
+    wKey === "rain" ? "🌧️ 우천엔 차량 이동이 안전해요 · 경로에 " + data.infra.pharmacies[0].name
+    : wKey === "heat" ? "❄️ 냉방 이동 - 차에서 수분 보충 · 경로에 " + data.infra.pharmacies[0].name
+    : "💊 경로에 " + data.infra.pharmacies[0].name + " (" + data.infra.pharmacies[0].dist + ")";
+
+  let slots = [
+    slot1,
+    { time: "11:30", emoji: "🍽️", title: "점심 · " + lunch.name, sub: lunch.area + " · 안심점수 " + lunch.safety.score + "점", note: "🚦 12~13시 피크 회피 입장 - 혼잡도 예측 반영", bg: "#FFF4E8" },
+    slot3,
+    cafe
+      ? { time: "14:30", emoji: "☕", title: "오후 휴식 · " + cafe.name, sub: cafe.area + " · 무설탕 메뉴 보유", note: "😌 오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" }
+      : { time: "14:30", emoji: "😌", title: "오후 휴식", sub: "숙소 또는 가까운 카페에서 휴식", note: "오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" },
+    { time: "15:30", emoji: drive.emoji, title: "드라이브 · " + drive.name, sub: drive.time + " · " + drive.stops.join(" → "), note: driveNote, bg: "#EAF3FF" },
+    { time: "17:40", emoji: "🍚", title: "저녁 · " + dinner.name, sub: dinner.area + " · 안심점수 " + dinner.safety.score + "점", note: "🚦 저녁 피크 전 입장 - 대기 부담 낮음", bg: "#FFF4E8" },
+    { time: "19:30", emoji: "🌙", title: "복귀 및 휴식", sub: "하루 이동 총 2~3곳 - 무리 없는 페이스 완료", note: "💊 야간 " + data.infra.pharmacies[1].name + " 24시간 운영", bg: "#F2F4F8" },
+  ];
+  /* 여행 스타일별 페이스 조정 */
+  if (pace === "loose") {
+    slots = slots.filter((s) => s.time !== "15:30"); /* 드라이브 제외 - 이동 최소화 */
+    slots[0] = { ...slots[0], time: slots[0].time === "08:30" ? "09:30" : "10:30" };
+    const rest = slots.find((s) => s.time === "14:30");
+    if (rest) { rest.sub = "느긋하게 2시간 - 서두르지 않기"; rest.note = "🐢 루즈 모드 - 휴식이 일정의 절반"; }
+    slots[slots.length - 1] = { ...slots[slots.length - 1], sub: "하루 2곳 · 이동 최소화 - 느긋한 페이스 완료" };
+  }
+  if (pace === "busy") {
+    const extra = { time: "10:40", emoji: "📸", title: "명소 들르기 · " + drive.stops[0], sub: "가볍게 30분 - 사진 스팟", note: "⚡ 알차게 모드 - 질환 고려 하루 4곳 상한", bg: "#EAF3FF" };
+    slots = [slots[0], extra, ...slots.slice(1)];
+    slots[slots.length - 1] = { ...slots[slots.length - 1], sub: "알찬 하루 완료 - 그래도 무리 없는 상한 유지" };
+  }
+  return slots;
+}
+
+/* ---------- 공통 컴포넌트 ---------- */
+
+/* 스쿼클 이모지 아이콘 (오늘의집/토스류) */
+const Squircle = ({ emoji, size = 44, bg = C.bg }) => (
+  <div style={{
+    width: size, height: size, borderRadius: size * 0.32, background: bg,
+    display: "flex", alignItems: "center", justifyContent: "center",
+    fontSize: size * 0.5, flexShrink: 0,
+  }}>
+    {emoji}
+  </div>
+);
+
+/* 안심점수 게이지 링 (마이크로 인터랙션 시그니처) */
+const ScoreRing = ({ score, size = 56 }) => {
+  const r = (size - 8) / 2;
+  const circ = 2 * Math.PI * r;
+  const tone = score >= 80 ? C.safe : score >= 65 ? "#3C4654" : C.danger;
+  return (
+    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.line} strokeWidth={5} />
+        <circle
+          cx={size / 2} cy={size / 2} r={r} fill="none" stroke={tone} strokeWidth={5}
+          strokeLinecap="round" strokeDasharray={circ}
+          strokeDashoffset={circ * (1 - score / 100)}
+          style={{ transition: "stroke-dashoffset .6s cubic-bezier(.22,1,.36,1)" }}
+        />
+      </svg>
+      <div style={{
+        position: "absolute", inset: 0, display: "flex", flexDirection: "column",
+        alignItems: "center", justifyContent: "center",
+      }}>
+        <span style={{ fontSize: size * 0.32, fontWeight: 800, color: tone, lineHeight: 1 }}>{score}</span>
+        <span style={{ fontSize: 8.5, fontWeight: 700, color: C.muted }}>안심</span>
+      </div>
+    </div>
+  );
+};
+
+const Chip = ({ active, children, onClick, danger }) => (
+  <button
+    onClick={onClick}
+    style={{
+      fontFamily: FONT, fontSize: 13.5, fontWeight: 700, padding: "9px 15px",
+      borderRadius: 999, border: "none", cursor: "pointer", whiteSpace: "nowrap",
+      background: active ? (danger ? C.danger : C.ink) : C.card,
+      color: active ? "#FFF" : C.ink,
+      boxShadow: active ? "none" : "0 1px 4px rgba(25,31,40,0.06)",
+      transform: active ? "scale(1.03)" : "scale(1)",
+      transition: "all .18s cubic-bezier(.22,1,.36,1)",
+    }}
+  >
+    {children}
+  </button>
+);
+
+const SourceBadge = ({ s }) => (
+  <span style={{
+    fontSize: 10, fontWeight: 700, color: SOURCES[s].color,
+    background: SOURCES[s].color + "12", borderRadius: 7, padding: "3px 7px",
+  }}>
+    {SOURCES[s].label}
+  </span>
+);
+
+const CertBadge = ({ c }) => (
+  <span style={{
+    fontSize: 11, fontWeight: 700, color: "#4A5361", background: "#FFFFFF",
+    border: "1px solid " + C.line, borderRadius: 8, padding: "4px 8px",
+    display: "inline-flex", alignItems: "center", gap: 3,
+  }}>
+    {CERTS[c].emoji} {CERTS[c].label}
+  </span>
+);
+
+const Card = ({ children, style, onClick }) => (
+  <div
+    onClick={onClick}
+    style={{
+      background: C.card, borderRadius: 20, padding: 18,
+      boxShadow: "0 1px 6px rgba(25,31,40,0.05)",
+      transition: "transform .15s ease, box-shadow .15s ease",
+      cursor: onClick ? "pointer" : "default",
+      ...style,
+    }}
+  >
+    {children}
+  </div>
+);
+
+const SectionTitle = ({ emoji, children, sub }) => (
+  <div style={{ margin: "6px 2px 14px" }}>
+    <div className="flex items-center gap-2">
+      {emoji && (
+        <span style={{
+          width: 30, height: 30, borderRadius: 10, background: C.card,
+          boxShadow: "0 1px 4px rgba(23,27,33,0.06)", flexShrink: 0,
+          display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 15,
+        }}>{emoji}</span>
+      )}
+      <span style={{ fontSize: 20, fontWeight: 800, color: C.ink, letterSpacing: "-0.02em" }}>{children}</span>
+    </div>
+    {sub && <div style={{ fontSize: 13, color: C.muted, marginTop: 7, lineHeight: 1.55 }}>{sub}</div>}
+  </div>
+);
+
+/* ================= 메인 앱 ================= */
+export default function CareRoadApp() {
+  const [step, setStep] = useState("onboard");
+  const [tab, setTab] = useState("home");
+  const [profile, setProfile] = useState({
+    name: "", subject: "self", diseases: ["diabetes", "hypertension"], allergens: ["새우", "게"], mobility: "light", pace: "normal",
+  });
+  const [region, setRegion] = useState(REGIONS[0]);
+  const [regionSheet, setRegionSheet] = useState(false);
+  const [catFilter, setCatFilter] = useState("전체");
+  const [openId, setOpenId] = useState(null);
+  const [openWalk, setOpenWalk] = useState(null);
+  const [showMap, setShowMap] = useState(false);
+  const [openDrive, setOpenDrive] = useState(null);
+  const [safeOnly, setSafeOnly] = useState(false);
+  const [showSources, setShowSources] = useState(false);
+  const [sos, setSos] = useState(false);
+  const [planSeed, setPlanSeed] = useState(0);
+  const [dayIdx, setDayIdx] = useState(0);
+  const [drawing, setDrawing] = useState(false);
+  const [comboName, setComboName] = useState(null);
+  const [fc, setFc] = useState(FORECAST);
+  const [liveWx, setLiveWx] = useState(false);
+  const wKey = fc[dayIdx].w;
+
+  const set = (k, v) => setProfile((p) => ({ ...p, [k]: v }));
+  const toggleIn = (k, v) =>
+    setProfile((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] }));
+
+  const data = REGION_DATA[region.name] || REGION_DATA["강릉"];
+  const scored = useMemo(
+    () => data.restaurants.map((r) => ({ ...r, safety: calcSafety(r, profile) })).sort((a, b) => b.safety.score - a.safety.score),
+    [profile, data]
+  );
+  const topPick = scored[0];
+  const recWalk = useMemo(() => pickWalk(profile, data.walks), [profile, data]);
+  const recDrive = useMemo(() => data.drives.find((d) => d.tags.includes(profile.mobility)) || data.drives[0], [profile, data]);
+  const plan = useMemo(() => buildPlan(profile, scored, planSeed, wKey, profile.pace, data), [profile, scored, planSeed, wKey, data]);
+  const wx = WEATHER[wKey];
+  const wxToday = WEATHER[fc[0].w];
+
+  /* 실시간 예보: DATA_GO_KEY가 설정돼 있으면 단기 구간(D+0~3)을 실데이터로 교체 */
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/live?region=" + encodeURIComponent(region.name))
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive || !d?.ok || !d.days?.length) return;
+        setFc((prev) => prev.map((slot, i) => {
+          const live = d.days[i];
+          if (!live || slot.tier !== "short") return slot;
+          return { ...slot, w: live.w };
+        }));
+        setLiveWx(true);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [region]);
+
+  const drawPlan = () => {
+    if (drawing) return;
+    setDrawing(true);
+    setTimeout(() => {
+      const n = planSeed + 1 + Math.floor(Math.random() * 3);
+      setPlanSeed(n);
+      setComboName(COMBO_NAMES[n % COMBO_NAMES.length]);
+      setDrawing(false);
+    }, 1100);
+  };
+
+  const foodList = useMemo(() => {
+    let r = scored;
+    if (catFilter !== "전체") r = r.filter((x) => x.cat === catFilter);
+    if (safeOnly) r = r.filter((x) => x.safety.conflict.length === 0);
+    return r;
+  }, [scored, catFilter, safeOnly]);
+
+  const displayName = profile.name.trim() || "여행자";
+
+  /* ---------- 온보딩 ---------- */
+  if (step === "onboard") {
+    return (
+      <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink, letterSpacing: "-0.01em" }}>
+        <div style={{ maxWidth: 420, margin: "0 auto", padding: "36px 20px 130px" }}>
+          <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", color: C.ink }}>
+            CAREROAD<span style={{ color: C.primary }}>.</span>
+          </div>
+          <h1 style={{ fontSize: 27, fontWeight: 800, lineHeight: 1.35, margin: "10px 0 6px" }}>
+            내 몸 상태를 알려주면<br />여행을 골라드려요 ✨
+          </h1>
+          <p style={{ fontSize: 14.5, color: C.muted, lineHeight: 1.6, marginBottom: 24 }}>
+            질환 · 알러지 · 보행 수준에 맞춰<br />맛집, 산책, 드라이브를 추천해요.
+          </p>
+
+          <Card style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>누구를 위한 프로필인가요?</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>가족을 선택하면 보호자 모드로 함께 준비해요</div>
+            <div className="flex flex-wrap gap-2" style={{ marginBottom: 18 }}>
+              {SUBJECTS.map((s) => (
+                <Chip key={s.id} active={profile.subject === s.id} onClick={() => set("subject", s.id)}>
+                  {s.emoji} {s.label}
+                </Chip>
+              ))}
+            </div>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>닉네임</div>
+            <input
+              value={profile.name}
+              onChange={(e) => set("name", e.target.value)}
+              placeholder="예: 레오"
+              style={{
+                width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 15,
+                padding: "13px 15px", borderRadius: 14, border: "1.5px solid " + C.line,
+                outline: "none", background: C.bg,
+              }}
+            />
+          </Card>
+
+          <Card style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 12 }}>관리 중인 질환</div>
+            <div className="flex flex-wrap gap-2">
+              {DISEASES.map((d) => (
+                <Chip key={d.id} active={profile.diseases.includes(d.id)} onClick={() => toggleIn("diseases", d.id)}>
+                  {d.emoji} {d.label}
+                </Chip>
+              ))}
+            </div>
+          </Card>
+
+          <Card style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>알러지</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>식약처 고시 알레르기 유발물질 19종 기준</div>
+            {ALLERGEN_GROUPS.map((g) => (
+              <div key={g.group} style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 8 }}>{g.group}</div>
+                <div className="flex flex-wrap gap-2">
+                  {g.items.map((a) => (
+                    <Chip key={a} danger active={profile.allergens.includes(a)} onClick={() => toggleIn("allergens", a)}>
+                      {a}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </Card>
+
+          <Card style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 12 }}>보행 수준</div>
+            <div className="flex flex-wrap gap-2">
+              {MOBILITY.map((m) => (
+                <Chip key={m.id} active={profile.mobility === m.id} onClick={() => set("mobility", m.id)}>
+                  {m.emoji} {m.label}
+                </Chip>
+              ))}
+            </div>
+          </Card>
+
+          <Card>
+            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>여행 스타일</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>일정의 밀도를 결정해요</div>
+            <div className="flex flex-wrap gap-2">
+              {PACES.map((p) => (
+                <Chip key={p.id} active={profile.pace === p.id} onClick={() => set("pace", p.id)}>
+                  {p.emoji} {p.label}
+                </Chip>
+              ))}
+            </div>
+            <div style={{ fontSize: 11.5, color: C.muted, marginTop: 10 }}>
+              {PACES.find((p) => p.id === profile.pace)?.desc}
+            </div>
+          </Card>
+
+          {/* 글래스 하단 CTA */}
+          <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, ...GLASS, borderTop: "1px solid rgba(255,255,255,0.5)" }}>
+            <div style={{ maxWidth: 420, margin: "0 auto", padding: 14 }}>
+              <button
+                onClick={() => { setStep("app"); setTab("home"); }}
+                style={{
+                  width: "100%", height: 56, borderRadius: 18, border: "none",
+                  background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 16, fontWeight: 800,
+                  cursor: "pointer", boxShadow: "0 8px 22px rgba(10,92,70,0.30)",
+                }}
+              >
+                등록하고 추천받기 →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- 메인 ---------- */
+  return (
+    <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink, letterSpacing: "-0.01em" }}>
+      <div style={{ maxWidth: 420, margin: "0 auto", paddingBottom: 100 }}>
+
+        {/* 글래스 헤더 */}
+        <div style={{ position: "sticky", top: 0, zIndex: 10, ...GLASS, borderBottom: "1px solid rgba(255,255,255,0.5)" }}>
+          <div className="flex items-center justify-between" style={{ padding: "14px 20px" }}>
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: "0.08em", color: C.ink }}>
+                CAREROAD<span style={{ color: C.primary }}>.</span>
+              </div>
+              <button
+                onClick={() => setRegionSheet(true)}
+                className="flex items-center gap-1"
+                style={{ fontSize: 12, fontWeight: 700, color: C.ink, marginTop: 1, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: FONT }}
+              >
+                <MapPin size={11} color={C.primary} /> {region.full} · 5km <ChevronDown size={11} color={C.muted} />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSos(true)}
+                className="flex items-center gap-1"
+                style={{
+                  fontSize: 12.5, fontWeight: 800, color: "#FFF", background: C.danger,
+                  border: "none", borderRadius: 999, padding: "8px 13px", cursor: "pointer",
+                  fontFamily: FONT, boxShadow: "0 4px 12px rgba(229,72,77,0.30)",
+                }}
+              >
+                <Siren size={13} /> SOS
+              </button>
+              <button
+                onClick={() => setStep("onboard")}
+                className="flex items-center gap-1"
+                style={{
+                  fontSize: 12.5, fontWeight: 700, color: C.ink, background: C.card,
+                  border: "none", borderRadius: 999, padding: "8px 13px", cursor: "pointer",
+                  fontFamily: FONT, boxShadow: "0 1px 4px rgba(25,31,40,0.08)",
+                }}
+              >
+                <User size={13} color={C.primary} /> 내 정보
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* ---------- 홈 ---------- */}
+        {tab === "home" && (
+          <div style={{ padding: "18px 20px 0" }}>
+            <h2 style={{ fontSize: 25, fontWeight: 800, margin: "2px 2px 4px", lineHeight: 1.32, letterSpacing: "-0.03em" }}>
+              {profile.subject === "self"
+                ? <>{displayName}님, 오늘도<br />안심하고 떠나볼까요?</>
+                : <>{displayName}님, {SUBJECTS.find((s) => s.id === profile.subject)?.label}과<br />함께 안심 여행 떠나요</>}
+            </h2>
+            <div className="flex flex-wrap gap-1.5" style={{ margin: "10px 2px 18px" }}>
+              {profile.subject !== "self" && (
+                <span style={{ fontSize: 12, fontWeight: 700, color: C.primary, background: C.gradSoft, borderRadius: 999, padding: "5px 11px" }}>
+                  👪 {SUBJECTS.find((s) => s.id === profile.subject)?.label} 프로필 · 보호자 모드
+                </span>
+              )}
+              {profile.diseases.map((d) => {
+                const info = DISEASES.find((x) => x.id === d);
+                return (
+                  <span key={d} style={{ fontSize: 12, fontWeight: 700, background: C.card, borderRadius: 999, padding: "5px 11px", boxShadow: "0 1px 4px rgba(25,31,40,0.05)" }}>
+                    {info.emoji} {info.label}
+                  </span>
+                );
+              })}
+              {profile.allergens.length > 0 && (
+                <span style={{ fontSize: 12, fontWeight: 700, color: C.danger, background: C.dangerSoft, borderRadius: 999, padding: "5px 11px" }}>
+                  🚫 알러지 {profile.allergens.length}종
+                </span>
+              )}
+              <span className="flex items-center gap-1" style={{ fontSize: 12, fontWeight: 700, color: TONE[wxToday.tone].fg, background: TONE[wxToday.tone].bg, borderRadius: 999, padding: "5px 11px" }}>
+                {wxToday.emoji} 오늘 {wxToday.label} · 미세먼지 {wxToday.pm} · {wxToday.temp}
+              </span>
+            </div>
+
+            {/* 히어로: 오늘의 안심 맛집 (그라디언트 카드) */}
+            <div style={{
+              background: C.grad, borderRadius: 24, padding: 20, color: "#FFF",
+              boxShadow: "0 12px 28px rgba(10,92,70,0.30)", marginBottom: 14,
+            }}>
+              <div className="flex items-center gap-1.5" style={{ fontSize: 12.5, fontWeight: 800, opacity: 0.9, marginBottom: 12 }}>
+                <Sparkles size={14} /> 오늘의 안심 맛집
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 800 }}>{topPick.name}</div>
+                  <div style={{ fontSize: 13, opacity: 0.85, marginTop: 3 }}>
+                    {CAT_EMOJI[topPick.cat]} {topPick.cat} · {topPick.area} · {topPick.dist}
+                  </div>
+                </div>
+                <div style={{
+                  background: "rgba(255,255,255,0.2)", backdropFilter: "blur(8px)",
+                  borderRadius: 16, padding: "10px 14px", textAlign: "center", flexShrink: 0,
+                }}>
+                  <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1 }}>{topPick.safety.score}</div>
+                  <div style={{ fontSize: 9.5, fontWeight: 700, opacity: 0.9, marginTop: 2 }}>안심점수</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5" style={{ marginTop: 12 }}>
+                {(topPick.certs || []).map((c) => (
+                  <span key={c} style={{ fontSize: 11, fontWeight: 700, background: "rgba(255,255,255,0.22)", borderRadius: 8, padding: "4px 9px" }}>
+                    {CERTS[c].emoji} {CERTS[c].label}
+                  </span>
+                ))}
+              </div>
+              <div style={{ marginTop: 12 }}>
+                {topPick.safety.reasons.slice(0, 2).map((r) => (
+                  <div key={r} className="flex items-center gap-1.5" style={{ fontSize: 13, marginTop: 4, opacity: 0.95 }}>
+                    <CheckCircle2 size={13} /> {r}
+                  </div>
+                ))}
+              </div>
+              <button
+                onClick={() => { setTab("food"); setOpenId(topPick.id); }}
+                style={{
+                  width: "100%", height: 46, marginTop: 14, borderRadius: 14, border: "none",
+                  background: "rgba(255,255,255,0.95)", color: C.primary,
+                  fontFamily: FONT, fontSize: 14.5, fontWeight: 800, cursor: "pointer",
+                }}
+              >
+                메뉴별 알러지 확인하기
+              </button>
+            </div>
+
+            {/* 맞춤 추천 배너 */}
+            <Card style={{ marginBottom: 14 }} onClick={() => setTab("plan")}>
+              <div className="flex items-center gap-3">
+                <Squircle emoji="🗓️" bg={C.gradSoft} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: C.primary, marginBottom: 2 }}>맞춤 추천</div>
+                  <div style={{ fontSize: 15.5, fontWeight: 800 }}>오늘 하루 일정, 자동으로 짜드려요</div>
+                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>아침 산책부터 저녁까지 · 무리 없는 페이스</div>
+                </div>
+                <ChevronRight size={18} color={C.muted} />
+              </div>
+            </Card>
+
+            {/* 식후 산책 */}
+            <Card style={{ marginBottom: 14 }} onClick={() => setTab("walk")}>
+              <div className="flex items-center gap-3">
+                <Squircle emoji={recWalk.emoji} bg={C.safeSoft} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: C.safe, marginBottom: 2 }}>식후 산책 추천</div>
+                  <div style={{ fontSize: 15.5, fontWeight: 800 }}>{recWalk.name}</div>
+                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                    {recWalk.len} · {recWalk.time} · 경사 {recWalk.slope}
+                    {recWalk.barrierFree && " · ♿ 무장애"}
+                  </div>
+                </div>
+                <ChevronRight size={18} color={C.muted} />
+              </div>
+            </Card>
+
+            {/* 드라이브 */}
+            <Card onClick={() => setTab("drive")}>
+              <div className="flex items-center gap-3">
+                <Squircle emoji={recDrive.emoji} bg={C.gradSoft} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: C.primary, marginBottom: 2 }}>무리 없는 드라이브</div>
+                  <div style={{ fontSize: 15.5, fontWeight: 800 }}>{recDrive.name}</div>
+                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>{recDrive.time}</div>
+                </div>
+                <ChevronRight size={18} color={C.muted} />
+              </div>
+            </Card>
+
+            {/* 안심 인프라 */}
+            <div style={{ fontSize: 17, fontWeight: 800, margin: "24px 2px 10px", letterSpacing: "-0.02em" }}>내 주변 안심 인프라</div>
+            <Card>
+              {data.infra.pharmacies.map((p) => (
+                <div key={p.name} className="flex items-center gap-3" style={{ padding: "7px 0" }}>
+                  <Squircle emoji="💊" size={38} bg={C.bg} />
+                  <div style={{ flex: 1 }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</span>
+                    <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{p.dist}</span>
+                  </div>
+                  <span style={{
+                    fontSize: 11, fontWeight: 800, borderRadius: 8, padding: "4px 8px",
+                    color: p.night ? C.safe : C.muted, background: p.night ? C.safeSoft : C.bg,
+                  }}>
+                    {p.open}
+                  </span>
+                </div>
+              ))}
+              <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
+                <Squircle emoji="⛑️" size={38} bg={C.dangerSoft} />
+                <div style={{ flex: 1 }}>
+                  <span style={{ fontSize: 14, fontWeight: 700 }}>{data.infra.er.name}</span>
+                  <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{data.infra.er.dist}</span>
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 800, color: C.danger, background: C.dangerSoft, borderRadius: 8, padding: "4px 8px" }}>{data.infra.er.open}</span>
+              </div>
+              {profile.diseases.includes("kidney") && (
+                <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
+                  <Squircle emoji="🩺" size={38} bg="#EAF3FF" />
+                  <div style={{ flex: 1 }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{data.infra.dialysis.name}</span>
+                    <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{data.infra.dialysis.dist}</span>
+                  </div>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: C.primary, background: "#EAF3FF", borderRadius: 8, padding: "4px 8px" }}>여행투석</span>
+                </div>
+              )}
+              <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
+                <Squircle emoji="🚻" size={38} bg={C.bg} />
+                <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: C.ink }}>
+                  반경 5km 공중화장실 <b>{data.infra.toilets}곳</b>
+                  <div style={{ fontSize: 11.5, color: C.muted, marginTop: 1 }}>산책 · 드라이브 코스 위에 표시돼요</div>
+                </div>
+              </div>
+              <div style={{ fontSize: 10.5, color: C.muted, marginTop: 8 }}>
+                심평원 병원·약국 / E-Gen 응급의료 / 공중화장실 표준데이터 (전부 무료)
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {/* ---------- 맞춤 추천 (하루 일정) ---------- */}
+        {tab === "plan" && (
+          <div style={{ padding: "18px 20px 0" }}>
+            <SectionTitle emoji="🗓️" sub="내 건강 프로필에 맞춰 하루 일정을 자동으로 구성했어요.">
+              {displayName}님의 오늘 추천
+            </SectionTitle>
+
+            {/* 날짜 선택 - 단기예보 연동 */}
+            <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, margin: "0 2px 8px" }}>언제 떠나세요? 예보에 맞춰 일정을 짜드려요</div>
+            <div className="flex gap-2 overflow-x-auto" style={{ paddingBottom: 12 }}>
+              {fc.map((f, i) => (
+                <Chip key={f.date} active={dayIdx === i} onClick={() => setDayIdx(i)}>
+                  {f.label ? f.label + " " : ""}{f.date} {f.tier === "avg" ? "🌤?" : WEATHER[f.w].emoji}
+                </Chip>
+              ))}
+            </div>
+
+            {/* 여행 스타일 */}
+            <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, margin: "2px 2px 8px" }}>어떤 페이스로 다닐까요?</div>
+            <div className="flex gap-2 overflow-x-auto" style={{ paddingBottom: 12 }}>
+              {PACES.map((p) => (
+                <Chip key={p.id} active={profile.pace === p.id} onClick={() => set("pace", p.id)}>
+                  {p.emoji} {p.label}
+                </Chip>
+              ))}
+            </div>
+
+            {/* 선택 날짜의 예보 판단 (3단계 신뢰도) */}
+            <div style={{ background: fc[dayIdx].tier === "avg" ? TIER_INFO.avg.bg : TONE[wx.tone].bg, borderRadius: 16, padding: "13px 15px", marginBottom: 12 }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5" style={{ fontSize: 13, fontWeight: 800, color: fc[dayIdx].tier === "avg" ? C.ink : TONE[wx.tone].fg }}>
+                  {fc[dayIdx].tier === "avg" ? "🌤" : wx.emoji} {fc[dayIdx].date}
+                  {fc[dayIdx].tier === "avg"
+                    ? " 예보 확정 전"
+                    : " " + wx.label + " · 미세먼지 " + wx.pm + " · " + wx.temp}
+                </div>
+                <span style={{
+                  fontSize: 10, fontWeight: 800, borderRadius: 7, padding: "3px 7px", flexShrink: 0,
+                  color: TIER_INFO[fc[dayIdx].tier].fg, background: "#FFFFFF",
+                }}>
+                  {TIER_INFO[fc[dayIdx].tier].name}
+                </span>
+              </div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, marginTop: 4, lineHeight: 1.5 }}>
+                {fc[dayIdx].tier === "avg"
+                  ? "7월 하순 평년 기후(맑음 우세) 기준으로 잠정 일정을 짰어요."
+                  : wx.banner + (wx.tip ? " · " + wx.tip : "") +
+                    (wKey === "dust" && profile.diseases.includes("resp") ? " · 🫁 호흡기 질환 등록자 - 이날 외출 비권고" : "")}
+              </div>
+              <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6 }}>
+                {TIER_INFO[fc[dayIdx].tier].conf}{liveWx && fc[dayIdx].tier === "short" ? " · 기상청 실시간 연동됨" : ""}
+              </div>
+              {fc[dayIdx].tier !== "short" && (
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: C.primary, background: "#FFFFFF", borderRadius: 10, padding: "7px 10px", marginTop: 8 }}>
+                  🔔 출발 3일 전 단기예보가 나오면 일정을 다시 짜서 알려드려요
+                </div>
+              )}
+            </div>
+
+            {/* 페이스 원칙 (스타일별) */}
+            <div style={{ background: C.gradSoft, borderRadius: 16, padding: "11px 15px", marginBottom: 14, fontSize: 12.5, fontWeight: 800, color: C.primary }}>
+              {profile.pace === "loose" && "🐢 하루 2곳 · 이동 최소화 · 휴식 넉넉히 · 식사시간 고정"}
+              {profile.pace === "normal" && "🚶 하루 2~3곳 · 식사시간 고정 · 오후 휴식 포함"}
+              {profile.pace === "busy" && "⚡ 하루 최대 4곳 · 식사시간 고정 · 질환 고려 상한 적용"}
+            </div>
+
+            {/* 뽑기 결과 배너 */}
+            {comboName && (
+              <div style={{ background: C.grad, borderRadius: 16, padding: "13px 16px", marginBottom: 14, color: "#FFF", boxShadow: "0 8px 20px rgba(10,92,70,0.25)" }}>
+                <div style={{ fontSize: 11.5, fontWeight: 800, opacity: 0.9 }}>🎉 여행 뽑기 결과</div>
+                <div style={{ fontSize: 18, fontWeight: 800, marginTop: 2 }}>{comboName}</div>
+              </div>
+            )}
+
+            {/* 타임라인 */}
+            <div>
+              {plan.map((slot, i) => (
+                <div key={slot.time} className="flex gap-3" style={{ position: "relative", paddingBottom: i < plan.length - 1 ? 16 : 0 }}>
+                  {i < plan.length - 1 && (
+                    <div style={{ position: "absolute", left: 21, top: 48, bottom: 0, width: 2, background: C.line }} />
+                  )}
+                  <Squircle emoji={slot.emoji} size={44} bg={slot.bg} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: C.primary, marginBottom: 4 }}>{slot.time}</div>
+                    <Card style={{ padding: "13px 14px" }}>
+                      <div style={{ fontSize: 14.5, fontWeight: 800, lineHeight: 1.4 }}>{slot.title}</div>
+                      {slot.sub && <div style={{ fontSize: 12.5, color: C.muted, marginTop: 3, lineHeight: 1.4 }}>{slot.sub}</div>}
+                      {slot.note && (
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 8, padding: "5px 9px", marginTop: 8, display: "inline-block" }}>
+                          {slot.note}
+                        </div>
+                      )}
+                    </Card>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              onClick={drawPlan}
+              disabled={drawing}
+              style={{
+                width: "100%", height: 54, marginTop: 18, borderRadius: 16, border: "none",
+                background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 15.5, fontWeight: 800,
+                cursor: "pointer", boxShadow: "0 8px 20px rgba(10,92,70,0.25)",
+                opacity: drawing ? 0.7 : 1, transition: "transform .15s",
+              }}
+            >
+              🎁 여행 뽑기 - 랜덤 조합 뽑아보기
+            </button>
+            <div style={{ fontSize: 11.5, color: C.muted, textAlign: "center", marginTop: 10, lineHeight: 1.5 }}>
+              알러지 안심 식당만 배치 · 보행 수준({MOBILITY.find((m) => m.id === profile.mobility)?.label}) 반영
+            </div>
+          </div>
+        )}
+
+        {/* ---------- 맛집 랭킹 ---------- */}
+        {tab === "food" && (
+          <div style={{ padding: "18px 20px 0" }}>
+            <SectionTitle emoji="🏆" sub="내 건강 프로필 적합도 + 공식 인증 가점으로 산출한 순위예요.">
+              안심 맛집 랭킹
+            </SectionTitle>
+
+            <div className="flex gap-2 overflow-x-auto" style={{ paddingBottom: 14 }}>
+              {["전체", "한식", "중식", "일식", "양식", "카페"].map((c) => (
+                <Chip key={c} active={catFilter === c} onClick={() => setCatFilter(c)}>
+                  {c !== "전체" && CAT_EMOJI[c] + " "}{c}
+                </Chip>
+              ))}
+              <Chip active={safeOnly} onClick={() => setSafeOnly(!safeOnly)}>🛡️ 알러지 안심만</Chip>
+              <Chip active={showMap} onClick={() => setShowMap(!showMap)}>🗺️ 지도</Chip>
+            </div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: C.muted, background: C.card, borderRadius: 12, padding: "8px 12px", marginBottom: 12, boxShadow: "0 1px 4px rgba(23,27,33,0.05)" }}>
+              🚦 {(CONGESTION[region.name] || CONGESTION["강릉"]).note} · 공사x티맵 혼잡도 예측 기반
+            </div>
+
+            {showMap && (
+              <div style={{ marginBottom: 14 }}>
+                <MapView
+                  center={[REGION_GEO[region.name]?.lat || 37.75, REGION_GEO[region.name]?.lon || 128.9]}
+                  zoom={12}
+                  height={300}
+                  markers={foodList.filter((r) => r.lat).map((r) => ({
+                    lat: r.lat, lng: r.lng, label: r.name,
+                    sub: "안심점수 " + r.safety.score + "점 · " + r.cat,
+                    color: r.safety.score >= 80 ? "#0E8A6D" : r.safety.score >= 65 ? "#3C4654" : "#E5484D",
+                  }))}
+                />
+                <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6, textAlign: "center" }}>
+                  마커 색 = 안심점수 (초록 80+ · 짙은회색 65+ · 코랄 미만) · 지도: OpenStreetMap 무료
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3">
+              {foodList.map((r, idx) => {
+                const open = openId === r.id;
+                const { score, conflict } = r.safety;
+                const st = visitStatus(r, region.name);
+                return (
+                  <Card key={r.id} onClick={() => setOpenId(open ? null : r.id)}>
+                    <div className="flex items-center gap-3">
+                      {/* 랭킹 번호 */}
+                      <div style={{
+                        fontSize: idx === 0 ? 22 : 16, fontWeight: 800, width: 28, textAlign: "center",
+                        color: idx === 0 ? C.primary : idx <= 2 ? C.ink : C.muted, flexShrink: 0,
+                      }}>
+                        {idx + 1}
+                      </div>
+                      <Squircle emoji={CAT_EMOJI[r.cat]} size={46} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 16, fontWeight: 800 }}>{r.name}</div>
+                        <div className="flex items-center gap-1.5" style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
+                          <span>{r.area} · {r.dist}</span>
+                          <span className="flex items-center gap-0.5">
+                            <Star size={10} fill={C.warn} color={C.warn} />{r.rating}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, marginTop: 4, color: st.color }}>
+                          {st.dot} {st.t}
+                        </div>
+                      </div>
+                      <ScoreRing score={score} />
+                    </div>
+
+                    {/* 인증 배지 */}
+                    {(r.certs || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5" style={{ marginTop: 12 }}>
+                        {r.certs.map((c) => <CertBadge key={c} c={c} />)}
+                      </div>
+                    )}
+
+                    {/* 알러지 상태 바 */}
+                    <div className="flex items-center gap-1.5" style={{
+                      marginTop: 10, fontSize: 12.5, fontWeight: 700, borderRadius: 12, padding: "9px 12px",
+                      color: conflict.length ? C.danger : C.safe,
+                      background: conflict.length ? C.dangerSoft : C.safeSoft,
+                    }}>
+                      {conflict.length
+                        ? <><AlertTriangle size={14} /> 내 알러지 성분 포함 메뉴 {conflict.length}개</>
+                        : <><ShieldCheck size={14} /> 전 메뉴 내 알러지 무관</>}
+                      <ChevronDown size={14} style={{ marginLeft: "auto", transform: open ? "rotate(180deg)" : "none", transition: "transform .25s" }} />
+                    </div>
+
+                    {/* 펼침 상세 */}
+                    {open && (
+                      <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 14 }}>
+                        {/* 기본 정보 - TourAPI detailCommon/detailIntro + 카카오 로컬 연동 지점 */}
+                        {r.info && (
+                          <div style={{ background: C.bg, borderRadius: 14, padding: "12px 13px", marginBottom: 12 }}>
+                            <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
+                              <MapPin size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                              <span>{r.info.addr}</span>
+                            </div>
+                            <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
+                              <Clock size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                              <span>{r.info.hours} · <b style={{ color: C.danger, fontWeight: 700 }}>{r.info.closed}</b></span>
+                            </div>
+                            <div className="flex items-center gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6 }}>
+                              <span style={{ width: 13, textAlign: "center", color: C.muted, fontWeight: 700, flexShrink: 0 }}>₩</span>
+                              <span>{r.info.price}</span>
+                            </div>
+                            <div className="flex gap-2" style={{ marginTop: 11 }}>
+                              <button
+                                className="flex-1 flex items-center justify-center gap-1"
+                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: C.ink, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                              >
+                                <Phone size={13} color={C.primary} /> 전화
+                              </button>
+                              <button
+                                className="flex-1 flex items-center justify-center gap-1"
+                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: "#B8860B", cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                              >
+                                <Navigation size={13} /> 카카오맵
+                              </button>
+                              <button
+                                className="flex-1 flex items-center justify-center gap-1"
+                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: "#03C75A", cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                              >
+                                <Navigation size={13} /> 네이버
+                              </button>
+                            </div>
+                            <div style={{ fontSize: 10.5, color: C.muted, marginTop: 7, textAlign: "center" }}>
+                              티맵 내비 연결 지원 · 전화로 알러지 문의 후 방문을 권해요
+                            </div>
+                          </div>
+                        )}
+
+                        <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>메뉴별 안심 정보</div>
+                        <div className="flex flex-col gap-2">
+                          {r.menus.map((m) => {
+                            const hit = m.allergens.filter((a) => profile.allergens.includes(a));
+                            return (
+                              <div key={m.name} style={{
+                                background: hit.length ? C.dangerSoft : C.bg,
+                                borderRadius: 14, padding: "11px 13px",
+                              }}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1" style={{ fontSize: 14, fontWeight: 700, color: hit.length ? C.danger : C.ink }}>
+                                    {hit.length > 0 && <AlertTriangle size={13} />}{m.name}
+                                  </span>
+                                  <span style={{ fontSize: 11, fontWeight: 700, color: sodiumTone(m.sodium), flexShrink: 0 }}>
+                                    나트륨 {m.sodium} · 당 {m.sugar}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 12, color: hit.length ? C.danger : C.muted, marginTop: 3 }}>
+                                  {m.allergens.length
+                                    ? "알러지: " + m.allergens.map((a) => (hit.includes(a) ? "⚠" + a : a)).join(", ")
+                                    : "알러지 유발물질 없음"}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div style={{ fontSize: 13.5, fontWeight: 800, margin: "12px 0 8px" }}>배려 포인트</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {r.features.map((f) => (
+                            <span key={f} style={{ fontSize: 12, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 999, padding: "5px 11px" }}>
+                              {f}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5" style={{ marginTop: 12 }}>
+                          {r.sources.map((s) => <SourceBadge key={s} s={s} />)}
+                          {r.verified === "owner" && (
+                            <span style={{ fontSize: 10, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 7, padding: "3px 7px" }}>
+                              사장님 검증
+                            </span>
+                          )}
+                        </div>
+
+                        {/* 4단계 정보 검증 체계 - "검증된 안심 식당" 근거 */}
+                        <div style={{ marginTop: 12, background: C.bg, borderRadius: 14, padding: "11px 13px" }}>
+                          <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>이 정보, 어떻게 검증됐나요?</div>
+                          <div style={{ fontSize: 11.5, color: "#4A5361", lineHeight: 1.8 }}>
+                            {r.certs.length > 0 && <div>✓ 공식 인증 {r.certs.length}종 - 공공데이터 대조 완료</div>}
+                            <div>
+                              {r.verified === "owner"
+                                ? "✓ 메뉴·알러지 정보 - 사장님 직접 등록 (검증 배지)"
+                                : "◌ 메뉴·알러지 정보 - 이용자 제보, 교차 검증 진행 중"}
+                            </div>
+                            <div>✓ 위생등급·인증 변동 - 공공데이터 정기 자동 갱신</div>
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => setTab("walk")}
+                          className="flex items-center justify-center gap-1.5"
+                          style={{
+                            width: "100%", height: 46, marginTop: 14, borderRadius: 14, border: "none",
+                            background: C.gradSoft, fontFamily: FONT, fontSize: 14, fontWeight: 800,
+                            color: C.primary, cursor: "pointer",
+                          }}
+                        >
+                          🚶 식후 산책: {data.walks.find((w) => w.id === r.walkId)?.name} <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+              {foodList.length === 0 && (
+                <div style={{ textAlign: "center", padding: 40, color: C.muted, fontSize: 14 }}>
+                  조건에 맞는 식당이 없어요.<br />필터를 조정해 보세요.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ---------- 산책 ---------- */}
+        {tab === "walk" && (
+          <div style={{ padding: "18px 20px 0" }}>
+            <SectionTitle emoji="🚶" sub={"두루누비 GPX + 무장애 정보 기반 · 내 보행 수준(" + MOBILITY.find((m) => m.id === profile.mobility)?.label + ") 반영"}>
+              식후 산책 코스
+            </SectionTitle>
+            {wx.outdoor !== "all" && (
+              <div style={{ background: TONE[wx.tone].bg, borderRadius: 14, padding: "11px 14px", marginBottom: 14, fontSize: 12.5, fontWeight: 700, color: TONE[wx.tone].fg, lineHeight: 1.5 }}>
+                {wx.emoji} 오늘은 {wx.label} - 야외 산책보다 실내 걷기를 권해요. 추천 탭에서 실내 대체 코스를 확인하세요.
+              </div>
+            )}
+            <div className="flex flex-col gap-3">
+              {(profile.mobility === "barrier" ? data.walks.filter((w) => w.barrierFree) : data.walks).map((w) => {
+                const wOpen = openWalk === w.id;
+                return (
+                <Card key={w.id} onClick={() => setOpenWalk(wOpen ? null : w.id)}>
+                  <div className="flex items-center gap-3">
+                    <Squircle emoji={w.emoji} bg={C.safeSoft} />
+                    <div style={{ flex: 1 }}>
+                      <div className="flex items-center gap-2">
+                        <span style={{ fontSize: 15.5, fontWeight: 800 }}>{w.name}</span>
+                        {w.barrierFree && (
+                          <span style={{ fontSize: 10.5, fontWeight: 800, color: C.safe, background: C.safeSoft, borderRadius: 7, padding: "3px 7px" }}>♿ 무장애</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2.5" style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
+                        <span className="flex items-center gap-1"><Footprints size={12} />{w.len}</span>
+                        <span className="flex items-center gap-1"><Clock size={12} />{w.time}</span>
+                        <span>경사 {w.slope}</span>
+                      </div>
+                    </div>
+                    <ChevronDown size={16} color={C.muted} style={{ transform: wOpen ? "rotate(180deg)" : "none", transition: "transform .25s", flexShrink: 0 }} />
+                  </div>
+                  <p style={{ fontSize: 13, color: C.ink, margin: "10px 0 8px", lineHeight: 1.5 }}>{w.note}</p>
+                  <SourceBadge s={w.src} />
+
+                  {wOpen && w.detail && (
+                    <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, background: C.bg, borderRadius: 14, padding: "12px 13px" }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 8 }}>코스 정보</div>
+                      <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
+                        <MapPin size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                        <span>시작: {w.detail.start}</span>
+                      </div>
+                      {w.detail.lat && (
+                        <div style={{ marginTop: 10 }}>
+                          <MapView
+                            center={[w.detail.lat, w.detail.lng]} zoom={15} height={170}
+                            markers={[{ lat: w.detail.lat, lng: w.detail.lng, label: w.name, sub: "시작점 · " + w.len }]}
+                          />
+                        </div>
+                      )}
+                      <div style={{ marginTop: 8, borderLeft: "2px solid " + C.line, paddingLeft: 11, marginLeft: 5 }}>
+                        {w.detail.points.map((p) => (
+                          <div key={p} style={{ fontSize: 12, color: "#4A5361", lineHeight: 2 }}>{p}</div>
+                        ))}
+                      </div>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 8, padding: "6px 10px", marginTop: 9, display: "inline-block" }}>
+                        {w.detail.tip}
+                      </div>
+                      <button
+                        className="flex items-center justify-center gap-1.5"
+                        style={{ width: "100%", height: 42, marginTop: 11, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 13, fontWeight: 800, color: C.primary, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                      >
+                        <Navigation size={13} /> 시작점 길찾기
+                      </button>
+                    </div>
+                  )}
+                </Card>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ---------- 드라이브 ---------- */}
+        {tab === "drive" && (
+          <div style={{ padding: "18px 20px 0" }}>
+            <SectionTitle emoji="🚗" sub="실제 차량 이동 데이터(공공데이터포털 연관관광지)로 검증된 코스예요.">
+              무리 없는 드라이브
+            </SectionTitle>
+            <div className="flex flex-col gap-3">
+              {data.drives.map((d) => {
+                const dOpen = openDrive === d.id;
+                return (
+                <Card key={d.id} onClick={() => setOpenDrive(dOpen ? null : d.id)}>
+                  <div className="flex items-center gap-3">
+                    <Squircle emoji={d.emoji} bg={C.gradSoft} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 15.5, fontWeight: 800 }}>{d.name}</div>
+                      <div className="flex items-center gap-2" style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
+                        <span className="flex items-center gap-1"><Clock size={12} /> {d.time}</span>
+                        {d.detail && <span>총 {d.detail.dist}</span>}
+                      </div>
+                    </div>
+                    <ChevronDown size={16} color={C.muted} style={{ transform: dOpen ? "rotate(180deg)" : "none", transition: "transform .25s", flexShrink: 0 }} />
+                  </div>
+                  <div className="flex items-center flex-wrap gap-1" style={{ marginTop: 12 }}>
+                    {d.stops.map((s, i) => (
+                      <span key={s} className="flex items-center gap-1" style={{ fontSize: 12, fontWeight: 700 }}>
+                        <span style={{ background: C.bg, borderRadius: 999, padding: "5px 11px" }}>{s}</span>
+                        {i < d.stops.length - 1 && <ChevronRight size={12} color={C.muted} />}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="flex items-start gap-1.5" style={{ fontSize: 12.5, color: C.ink, margin: "11px 0 8px", lineHeight: 1.5 }}>
+                    <Info size={13} color={C.primary} style={{ marginTop: 2, flexShrink: 0 }} /> {d.note}
+                  </p>
+                  <SourceBadge s="tmapOpen" />
+
+                  {dOpen && d.detail && (
+                    <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, background: C.bg, borderRadius: 14, padding: "12px 13px" }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 8 }}>정차지 정보</div>
+                      {d.detail.stops?.[0]?.lat && (
+                        <div style={{ marginBottom: 10 }}>
+                          <MapView
+                            center={[d.detail.stops[0].lat, d.detail.stops[0].lng]} zoom={11} height={190} line
+                            markers={d.detail.stops.map((s, i) => ({
+                              lat: s.lat, lng: s.lng, label: s.name, order: i + 1, sub: "체류 " + s.stay,
+                            }))}
+                          />
+                        </div>
+                      )}
+                      <div className="flex flex-col gap-2">
+                        {d.detail.stops.map((s, i) => (
+                          <div key={s.name} className="flex items-start gap-2.5" style={{ background: "#FFFFFF", borderRadius: 12, padding: "10px 12px" }}>
+                            <span style={{
+                              width: 22, height: 22, borderRadius: 999, background: C.safeSoft, color: C.safe,
+                              fontSize: 11.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1,
+                            }}>{i + 1}</span>
+                            <div style={{ flex: 1 }}>
+                              <div className="flex items-center justify-between">
+                                <span style={{ fontSize: 13.5, fontWeight: 800 }}>{s.name}</span>
+                                <span style={{ fontSize: 11.5, fontWeight: 700, color: C.primary }}>체류 {s.stay}</span>
+                              </div>
+                              <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{s.note}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: C.warn, background: "#FBF1E3", borderRadius: 8, padding: "7px 10px", marginTop: 9, lineHeight: 1.5 }}>
+                        {d.detail.caution}
+                      </div>
+                      <button
+                        className="flex items-center justify-center gap-1.5"
+                        style={{ width: "100%", height: 42, marginTop: 11, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 13, fontWeight: 800, color: C.primary, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                      >
+                        <Navigation size={13} /> 티맵으로 전체 경로 열기
+                      </button>
+                    </div>
+                  )}
+                </Card>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 데이터 출처 */}
+        <div style={{ padding: "22px 20px 0" }}>
+          <button
+            onClick={() => setShowSources(!showSources)}
+            className="flex items-center gap-1.5"
+            style={{ fontSize: 12.5, fontWeight: 700, color: C.muted, background: "none", border: "none", cursor: "pointer", padding: 0, fontFamily: FONT }}
+          >
+            <Database size={13} /> 데이터 출처 (전체 무료 API)
+            <ChevronDown size={13} style={{ transform: showSources ? "rotate(180deg)" : "none", transition: "transform .25s" }} />
+          </button>
+          {showSources && (
+            <Card style={{ marginTop: 10, fontSize: 12, color: C.muted, lineHeight: 2 }}>
+              <div><b style={{ color: SOURCES.tour.color }}>TourAPI 4.0</b> · 음식점, 관광지 기본정보 <span style={{ color: C.primary, fontWeight: 800 }}>*공모전 필수</span></div>
+              <div><b style={{ color: SOURCES.barrier.color }}>무장애 여행정보</b> · 경사로, 접근성 시설</div>
+              <div><b style={{ color: SOURCES.durunubi.color }}>두루누비</b> · 걷기길 GPX 코스</div>
+              <div><b style={{ color: SOURCES.tmapOpen.color }}>연관관광지·혼잡도 예측</b> · 공사x티맵 이동 데이터 (공공데이터포털·데이터랩)</div>
+              <div><b style={{ color: SOURCES.kakao.color }}>카카오 로컬</b> · 반경 검색, 최신 상호 (무료 쿼터)</div>
+              <div><b style={{ color: SOURCES.naver.color }}>네이버 지역검색</b> · 상호·리뷰 보강, 지도 연결 (무료 쿼터)</div>
+              <div><b>기상청</b> · 단기예보(+3일) + 중기예보(+4~10일) / <b>에어코리아</b> · 대기질</div>
+              <div><b>식약처</b> · 알레르기 19종, 영양성분, 위생등급제</div>
+              <div><b>전국 표준데이터</b> · 모범음식점, 안심식당</div>
+              <div><b>중소벤처기업부</b> · 백년가게 / <b>문화빅데이터</b> · KFOOD 미식가이드</div>
+              <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid " + C.line }}>
+                <b>4단계 검증 체계</b> · ①공공 인증 대조 ②프랜차이즈 공시 영양성분 ③사장님 등록(검증 배지) ④이용자 제보 교차확인
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* 지역 선택 바텀시트 */}
+      {regionSheet && (
+        <div
+          onClick={() => setRegionSheet(false)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 55, background: "rgba(25,31,40,0.5)",
+            backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+            display: "flex", alignItems: "flex-end", justifyContent: "center",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 420, background: "#FFF", borderRadius: "28px 28px 0 0", padding: "22px 22px 30px", fontFamily: FONT }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>어디로 떠나세요?</div>
+            <p style={{ fontSize: 12.5, color: C.muted, marginBottom: 16 }}>
+              지역을 바꾸면 맛집 · 산책 · 인프라가 해당 지역 기준으로 바뀌어요.
+            </p>
+            <div className="flex flex-col gap-2">
+              {REGIONS.map((r) => (
+                <button
+                  key={r.name}
+                  onClick={() => { if (r.ready) { setRegion(r); setRegionSheet(false); } }}
+                  className="flex items-center justify-between"
+                  style={{
+                    width: "100%", padding: "14px 16px", borderRadius: 16, border: "none",
+                    background: region.name === r.name ? C.gradSoft : C.bg,
+                    fontFamily: FONT, cursor: r.ready ? "pointer" : "default",
+                    textAlign: "left", opacity: r.ready ? 1 : 0.45,
+                  }}
+                >
+                  <span style={{ fontSize: 15, fontWeight: 800, color: region.name === r.name ? C.primary : C.ink }}>
+                    {r.full}
+                  </span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: r.ready ? C.primary : C.muted }}>
+                    {r.ready ? "체험 가능 · " : "확장 예정 · "}TourAPI {r.code}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, color: C.muted, marginTop: 12, lineHeight: 1.5 }}>
+              * 강릉 · 경주 · 제주는 데모 데이터로 체험 가능하며, 실서비스는 TourAPI 지역코드 파라미터로 전국이 동일하게 열립니다.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 뽑기 애니메이션 오버레이 */}
+      <style>{"@keyframes crShake{0%,100%{transform:rotate(-10deg) scale(1)}50%{transform:rotate(10deg) scale(1.2)}}@keyframes crPop{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}"}</style>
+      {drawing && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 60, background: "rgba(25,31,40,0.6)",
+          backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
+        }}>
+          <div style={{ fontSize: 68, animation: "crShake .45s ease-in-out infinite" }}>🎁</div>
+          <div style={{ color: "#FFF", fontFamily: FONT, fontSize: 15, fontWeight: 800, animation: "crPop .4s ease-out" }}>
+            {displayName}님의 여행 조합을 뽑는 중...
+          </div>
+        </div>
+      )}
+
+      {/* SOS 응급 프로필 카드 */}
+      {sos && (
+        <div
+          onClick={() => setSos(false)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 50, background: "rgba(25,31,40,0.55)",
+            backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+            display: "flex", alignItems: "flex-end", justifyContent: "center",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%", maxWidth: 420, background: "#FFF",
+              borderRadius: "28px 28px 0 0", padding: "22px 22px 32px", fontFamily: FONT,
+            }}
+          >
+            <div className="flex items-center justify-between" style={{ marginBottom: 6 }}>
+              <div className="flex items-center gap-2" style={{ fontSize: 18, fontWeight: 800, color: C.danger }}>
+                <Siren size={20} /> 응급 프로필 카드
+              </div>
+              <button onClick={() => setSos(false)} style={{ background: C.bg, border: "none", borderRadius: 999, width: 32, height: 32, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={16} color={C.muted} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: C.muted, marginBottom: 16 }}>
+              식당 직원이나 구급대원에게 이 화면을 보여주세요.
+              {profile.subject !== "self" &&
+                " 대상: " + SUBJECTS.find((s) => s.id === profile.subject)?.label + " (보호자가 등록한 프로필)"}
+            </p>
+
+            {profile.allergens.length > 0 && (
+              <div style={{ background: C.dangerSoft, borderRadius: 18, padding: "16px 18px", marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: C.danger, marginBottom: 4 }}>🚫 음식 알러지</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: C.danger, lineHeight: 1.4 }}>
+                  {profile.allergens.join(" · ")}
+                </div>
+                <div style={{ fontSize: 13, color: C.ink, marginTop: 6, fontWeight: 600 }}>
+                  위 재료가 들어간 음식은 먹을 수 없습니다.
+                </div>
+              </div>
+            )}
+
+            <div style={{ background: C.bg, borderRadius: 18, padding: "16px 18px", marginBottom: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 8 }}>🏥 질환 및 복용약</div>
+              {profile.diseases.map((d) => {
+                const info = DISEASES.find((x) => x.id === d);
+                return (
+                  <div key={d} className="flex items-center justify-between" style={{ padding: "5px 0" }}>
+                    <span style={{ fontSize: 16, fontWeight: 800 }}>{info.emoji} {info.label}</span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: C.muted }}>{MEDS[d]}</span>
+                  </div>
+                );
+              })}
+              {profile.diseases.length === 0 && (
+                <div style={{ fontSize: 14, color: C.muted }}>등록된 질환 없음</div>
+              )}
+            </div>
+
+            <button style={{
+              width: "100%", height: 54, borderRadius: 16, border: "none",
+              background: C.danger, color: "#FFF", fontFamily: FONT, fontSize: 17, fontWeight: 800,
+              cursor: "pointer", boxShadow: "0 8px 20px rgba(229,72,77,0.30)",
+            }}>
+              📞 119 전화 연결
+            </button>
+            <div style={{ fontSize: 11, color: C.muted, textAlign: "center", marginTop: 10 }}>
+              가까운 응급실: {data.infra.er.name} ({data.infra.er.dist})
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 글래스 하단 탭바 */}
+      <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, ...GLASS, borderTop: "1px solid rgba(255,255,255,0.5)" }}>
+        <div className="flex" style={{ maxWidth: 420, margin: "0 auto", padding: "6px 8px 10px" }}>
+          {[
+            { id: "home", label: "홈", Icon: Home },
+            { id: "plan", label: "추천", Icon: CalendarClock },
+            { id: "food", label: "맛집", Icon: UtensilsCrossed },
+            { id: "walk", label: "산책", Icon: Footprints },
+            { id: "drive", label: "드라이브", Icon: Car },
+          ].map(({ id, label, Icon }) => {
+            const on = tab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className="flex-1 flex flex-col items-center gap-1"
+                style={{ padding: "8px 0", background: "none", border: "none", cursor: "pointer", fontFamily: FONT }}
+              >
+                <div style={{
+                  width: 40, height: 30, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center",
+                  background: on ? C.gradSoft : "transparent",
+                  transform: on ? "translateY(-1px)" : "none",
+                  transition: "all .2s cubic-bezier(.22,1,.36,1)",
+                }}>
+                  <Icon size={19} color={on ? C.primary : C.muted} strokeWidth={on ? 2.4 : 2} />
+                </div>
+                <span style={{ fontSize: 10.5, fontWeight: 800, color: on ? C.primary : C.muted }}>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
