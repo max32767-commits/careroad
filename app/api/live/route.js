@@ -27,8 +27,12 @@ export async function GET(request) {
 
   const { searchParams } = new URL(request.url);
   const region = searchParams.get("region") || "강릉";
-  const geo = REGION_GEO[region] || REGION_GEO["강릉"];
-  const { nx, ny } = toGrid(geo.lat, geo.lon);
+  // 전국화: lat/lon/sido 직접 전달 우선, 없으면 데모 지역명 매핑 폴백
+  const fallback = REGION_GEO[region] || REGION_GEO["강릉"];
+  const lat = Number(searchParams.get("lat")) || fallback.lat;
+  const lon = Number(searchParams.get("lon")) || fallback.lon;
+  const sido = searchParams.get("sido") || fallback.sido;
+  const { nx, ny } = toGrid(lat, lon);
 
   try {
     // 1) 단기예보 (D+0~3): 일별 PTY 최대값, TMP 최대값 집계
@@ -53,7 +57,7 @@ export async function GET(request) {
     try {
       const airUrl =
         `https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getCtprvnRltmMesureDnsty` +
-        `?serviceKey=${key}&returnType=json&numOfRows=1&pageNo=1&sidoName=${encodeURIComponent(geo.sido)}&ver=1.0`;
+        `?serviceKey=${key}&returnType=json&numOfRows=1&pageNo=1&sidoName=${encodeURIComponent(sido)}&ver=1.0`;
       const airRes = await fetch(airUrl, { next: { revalidate: 1800 } });
       const airJson = await airRes.json();
       const grade = Number(airJson?.response?.body?.items?.[0]?.pm25Grade || 1);

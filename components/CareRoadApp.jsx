@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { REGION_GEO } from "@/lib/grid";
+import { DEMO_REGIONS, SIDO_INFO } from "@/lib/regions";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 import {
@@ -78,15 +78,8 @@ const MOBILITY = [
   { id: "barrier", label: "무장애 필요", emoji: "♿" },
 ];
 
-/* 대상 지역 - TourAPI 지역코드(areaCode·sigunguCode)로 전국 확장 */
-const REGIONS = [
-  { name: "강릉", full: "강원 강릉시", code: "32·1", ready: true },
-  { name: "속초", full: "강원 속초시", code: "32·5" },
-  { name: "경주", full: "경북 경주시", code: "35·2", ready: true },
-  { name: "전주", full: "전북 전주시", code: "37·12" },
-  { name: "여수", full: "전남 여수시", code: "38·13" },
-  { name: "제주", full: "제주 제주시", code: "39·4", ready: true },
-];
+/* 대상 지역 - TourAPI areaCode2 기반 전국 시도·시군구 선택 (lib/regions.js)
+   강릉·경주·제주는 데모 데이터 내장 지역으로 유지 (심사 시연용 안전장치) */
 
 /* 프로필 대상 - 본인 또는 동반 가족 (보호자 모드) */
 const SUBJECTS = [
@@ -130,11 +123,13 @@ const CONGESTION = {
   경주: { high: [12, 13, 17, 18], note: "황리단길 일대 상시 혼잡 예측" },
   제주: { high: [12, 13, 16], note: "애월 카페거리 오후 혼잡 예측" },
 };
+/* 혼잡 예측 데이터가 없는 지역 - 일반적인 식사 피크 패턴 적용 */
+const CONGESTION_DEFAULT = { high: [12, 13, 18], note: "점심·저녁 피크(12~13시·18시) 일반 혼잡 패턴 적용" };
 
 /* 지금 가면? 신호등 - 확정정보(영업·브레이크) x 혼잡도 예측 결합 */
 function visitStatus(r, regionName) {
   const h = new Date().getHours();
-  const cong = CONGESTION[regionName] || CONGESTION["강릉"];
+  const cong = CONGESTION[regionName] || CONGESTION_DEFAULT;
   const hours = (r.info && r.info.hours) || "";
   const m = hours.match(/(\d{2}):(\d{2})~(\d{2}):(\d{2})/);
   if (m) {
@@ -496,6 +491,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const safe = scored.filter((r) => r.safety.conflict.length === 0);
   const foods = safe.length >= 2 ? safe : scored;
   const mains = foods.filter((r) => r.cat !== "카페");
+  if (!mains.length) return []; /* 실데이터 지역: 식당 로딩 전이면 일정 없음 */
   const lunch = mains[seed % mains.length];
   const dinnerPool = mains.filter((r) => r.id !== lunch.id);
   const dinner = dinnerPool[(seed + 1) % dinnerPool.length] || lunch;
@@ -503,31 +499,35 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const cafe = cafes.length ? cafes[seed % cafes.length] : null;
   const walkPool = profile.mobility === "barrier" ? data.walks.filter((x) => x.barrierFree) : data.walks;
   const shortWalks = [...walkPool].sort((a, b) => parseFloat(a.len) - parseFloat(b.len));
-  const morning = shortWalks[seed % shortWalks.length];
-  const afterLunch = data.walks.find((x) => x.id === lunch.walkId && (profile.mobility !== "barrier" || x.barrierFree)) || shortWalks[0];
+  const morning = shortWalks.length ? shortWalks[seed % shortWalks.length] : null;
+  const afterLunch = data.walks.find((x) => x.id === lunch.walkId && (profile.mobility !== "barrier" || x.barrierFree)) || shortWalks[0] || null;
   const drivePool = data.drives.filter((d) => d.tags.includes(profile.mobility));
-  const drive = (drivePool.length ? drivePool : data.drives)[seed % (drivePool.length || data.drives.length)];
-  const indoorA = data.indoor[seed % data.indoor.length];
-  const indoorB = data.indoor[(seed + 1) % data.indoor.length];
+  const drive = data.drives.length
+    ? (drivePool.length ? drivePool : data.drives)[seed % (drivePool.length || data.drives.length)]
+    : null;
+  const indoorA = data.indoor.length ? data.indoor[seed % data.indoor.length] : null;
+  const indoorB = data.indoor.length ? data.indoor[(seed + 1) % data.indoor.length] : null;
+  const phar = (data.infra && data.infra.pharmacies) || [];
 
-  /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 */
+  /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 (해당 데이터 없으면 슬롯 생략) */
   const slot1 =
     w.outdoor === "all"
-      ? { time: "09:30", emoji: morning.emoji, title: "가벼운 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 경사 " + morning.slope, note: "🚻 코스 주변 공중화장실 표시됨", bg: "#E9FAF4" }
+      ? (morning && { time: "09:30", emoji: morning.emoji, title: "가벼운 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 경사 " + morning.slope, note: "🚻 코스 주변 공중화장실 표시됨", bg: "#E9FAF4" })
       : w.outdoor === "morning"
-      ? { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 폭염 전 이른 시간", note: w.tip, bg: "#FFF4E8" }
-      : { time: "10:00", emoji: indoorA.emoji, title: "실내 관람 · " + indoorA.name, sub: indoorA.sub, note: w.tip, bg: "#EAF3FF" };
+      ? (morning && { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 폭염 전 이른 시간", note: w.tip, bg: "#FFF4E8" })
+      : (indoorA && { time: "10:00", emoji: indoorA.emoji, title: "실내 관람 · " + indoorA.name, sub: indoorA.sub, note: w.tip, bg: "#EAF3FF" });
 
   /* 식후 슬롯: 야외 불가 시 실내 걷기로 대체 */
   const slot3 =
     w.outdoor === "all"
-      ? { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: afterLunch.len + " · " + afterLunch.time + (afterLunch.barrierFree ? " · ♿ 무장애" : ""), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" }
-      : { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" };
+      ? (afterLunch && { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: afterLunch.len + " · " + afterLunch.time + (afterLunch.barrierFree ? " · ♿ 무장애" : ""), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" })
+      : (indoorB && { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" });
 
+  const pharNote = phar[0] ? " · 경로에 " + phar[0].name : "";
   const driveNote =
-    wKey === "rain" ? "🌧️ 우천엔 차량 이동이 안전해요 · 경로에 " + data.infra.pharmacies[0].name
-    : wKey === "heat" ? "❄️ 냉방 이동 - 차에서 수분 보충 · 경로에 " + data.infra.pharmacies[0].name
-    : "💊 경로에 " + data.infra.pharmacies[0].name + " (" + data.infra.pharmacies[0].dist + ")";
+    wKey === "rain" ? "🌧️ 우천엔 차량 이동이 안전해요" + pharNote
+    : wKey === "heat" ? "❄️ 냉방 이동 - 차에서 수분 보충" + pharNote
+    : phar[0] ? "💊 경로에 " + phar[0].name + " (" + phar[0].dist + ")" : null;
 
   let slots = [
     slot1,
@@ -536,10 +536,10 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
     cafe
       ? { time: "14:30", emoji: "☕", title: "오후 휴식 · " + cafe.name, sub: cafe.area + " · 무설탕 메뉴 보유", note: "😌 오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" }
       : { time: "14:30", emoji: "😌", title: "오후 휴식", sub: "숙소 또는 가까운 카페에서 휴식", note: "오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" },
-    { time: "15:30", emoji: drive.emoji, title: "드라이브 · " + drive.name, sub: drive.time + " · " + drive.stops.join(" → "), note: driveNote, bg: "#EAF3FF" },
+    drive && { time: "15:30", emoji: drive.emoji, title: "드라이브 · " + drive.name, sub: drive.time + " · " + drive.stops.join(" → "), note: driveNote, bg: "#EAF3FF" },
     { time: "17:40", emoji: "🍚", title: "저녁 · " + dinner.name, sub: dinner.area + " · 안심점수 " + dinner.safety.score + "점", note: "🚦 저녁 피크 전 입장 - 대기 부담 낮음", bg: "#FFF4E8" },
-    { time: "19:30", emoji: "🌙", title: "복귀 및 휴식", sub: "하루 이동 총 2~3곳 - 무리 없는 페이스 완료", note: "💊 야간 " + data.infra.pharmacies[1].name + " 24시간 운영", bg: "#F2F4F8" },
-  ];
+    { time: "19:30", emoji: "🌙", title: "복귀 및 휴식", sub: "하루 이동 총 2~3곳 - 무리 없는 페이스 완료", note: phar[1] ? "💊 야간 " + phar[1].name + " 24시간 운영" : null, bg: "#F2F4F8" },
+  ].filter(Boolean);
   /* 여행 스타일별 페이스 조정 */
   if (pace === "loose") {
     slots = slots.filter((s) => s.time !== "15:30"); /* 드라이브 제외 - 이동 최소화 */
@@ -548,7 +548,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
     if (rest) { rest.sub = "느긋하게 2시간 - 서두르지 않기"; rest.note = "🐢 루즈 모드 - 휴식이 일정의 절반"; }
     slots[slots.length - 1] = { ...slots[slots.length - 1], sub: "하루 2곳 · 이동 최소화 - 느긋한 페이스 완료" };
   }
-  if (pace === "busy") {
+  if (pace === "busy" && drive) {
     const extra = { time: "10:40", emoji: "📸", title: "명소 들르기 · " + drive.stops[0], sub: "가볍게 30분 - 사진 스팟", note: "⚡ 알차게 모드 - 질환 고려 하루 4곳 상한", bg: "#EAF3FF" };
     slots = [slots[0], extra, ...slots.slice(1)];
     slots[slots.length - 1] = { ...slots[slots.length - 1], sub: "알찬 하루 완료 - 그래도 무리 없는 상한 유지" };
@@ -670,8 +670,15 @@ export default function CareRoadApp() {
   const [profile, setProfile] = useState({
     name: "", subject: "self", diseases: ["diabetes", "hypertension"], allergens: ["새우", "게"], mobility: "light", pace: "normal",
   });
-  const [region, setRegion] = useState(REGIONS[0]);
+  const [region, setRegion] = useState(DEMO_REGIONS[0]);
   const [regionSheet, setRegionSheet] = useState(false);
+  /* 지역 시트 2단계 상태: 시도 목록 -> 시군구 목록 */
+  const [sidoList, setSidoList] = useState([]);
+  const [sheetSido, setSheetSido] = useState(null);
+  const [sigunguList, setSigunguList] = useState([]);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  /* 실데이터 지역용 라이브 데이터 (P2 단계별로 채워짐) */
+  const [live, setLiveData] = useState({ restaurants: [], walks: [], drives: [], indoor: [], infra: null, loading: false });
   const [catFilter, setCatFilter] = useState("전체");
   const [openId, setOpenId] = useState(null);
   const [openWalk, setOpenWalk] = useState(null);
@@ -692,7 +699,8 @@ export default function CareRoadApp() {
   const toggleIn = (k, v) =>
     setProfile((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] }));
 
-  const data = REGION_DATA[region.name] || REGION_DATA["강릉"];
+  /* 데모 지역은 내장 데이터, 그 외 전국 지역은 API 라이브 데이터 */
+  const data = region.demo ? (REGION_DATA[region.name] || REGION_DATA["강릉"]) : live;
   const scored = useMemo(
     () => data.restaurants.map((r) => ({ ...r, safety: calcSafety(r, profile) })).sort((a, b) => b.safety.score - a.safety.score),
     [profile, data]
@@ -707,20 +715,60 @@ export default function CareRoadApp() {
   /* 실시간 예보: DATA_GO_KEY가 설정돼 있으면 단기 구간(D+0~3)을 실데이터로 교체 */
   useEffect(() => {
     let alive = true;
-    fetch("/api/live?region=" + encodeURIComponent(region.name))
+    const q = new URLSearchParams({
+      region: region.name, lat: String(region.lat || ""), lon: String(region.lon || ""), sido: region.sido || "",
+    });
+    fetch("/api/live?" + q.toString())
       .then((r) => r.json())
       .then((d) => {
         if (!alive || !d?.ok || !d.days?.length) return;
         setFc((prev) => prev.map((slot, i) => {
-          const live = d.days[i];
-          if (!live || slot.tier !== "short") return slot;
-          return { ...slot, w: live.w };
+          const day = d.days[i];
+          if (!day || slot.tier !== "short") return slot;
+          return { ...slot, w: day.w };
         }));
         setLiveWx(true);
       })
       .catch(() => {});
     return () => { alive = false; };
   }, [region]);
+
+  /* 지역 시트: 시도 목록 로드 (최초 1회) */
+  useEffect(() => {
+    if (!regionSheet || sidoList.length) return;
+    setSheetLoading(true);
+    fetch("/api/tour/areas")
+      .then((r) => r.json())
+      .then((d) => { if (d?.ok) setSidoList(d.list); })
+      .catch(() => {})
+      .finally(() => setSheetLoading(false));
+  }, [regionSheet, sidoList.length]);
+
+  /* 지역 시트: 시도 선택 -> 시군구 목록 로드 */
+  const openSido = (s) => {
+    setSheetSido(s);
+    setSigunguList([]);
+    setSheetLoading(true);
+    fetch("/api/tour/areas?areaCode=" + s.code)
+      .then((r) => r.json())
+      .then((d) => { if (d?.ok) setSigunguList(d.list); })
+      .catch(() => {})
+      .finally(() => setSheetLoading(false));
+  };
+
+  /* 시군구 확정 -> 실데이터 지역으로 전환 (좌표는 시도 대표값, 카카오 보강 시 정밀화) */
+  const selectSigungu = (sg) => {
+    const sido = SIDO_INFO[sheetSido.code] || {};
+    setRegion({
+      name: sg.name, full: sheetSido.name + " " + sg.name, demo: false,
+      areaCode: sheetSido.code, sigunguCode: sg.code,
+      lat: sido.lat, lon: sido.lon, sido: sido.air || sheetSido.name,
+    });
+    setRegionSheet(false); setSheetSido(null); setSigunguList([]);
+    setOpenId(null); setCatFilter("전체");
+  };
+
+  const closeSheet = () => { setRegionSheet(false); setSheetSido(null); setSigunguList([]); };
 
   const drawPlan = () => {
     if (drawing) return;
@@ -934,6 +982,7 @@ export default function CareRoadApp() {
             </div>
 
             {/* 히어로: 오늘의 안심 맛집 (그라디언트 카드) */}
+            {topPick && (
             <div style={{
               background: C.grad, borderRadius: 24, padding: 20, color: "#FFF",
               boxShadow: "0 12px 28px rgba(10,92,70,0.30)", marginBottom: 14,
@@ -981,6 +1030,15 @@ export default function CareRoadApp() {
                 메뉴별 알러지 확인하기
               </button>
             </div>
+            )}
+            {!topPick && (
+              <Card style={{ marginBottom: 14, textAlign: "center", padding: "28px 18px" }}>
+                <div style={{ fontSize: 14, fontWeight: 800, color: C.ink }}>
+                  {live.loading ? "이 지역 식당을 불러오는 중..." : "이 지역 식당 데이터를 준비 중이에요"}
+                </div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>TourAPI 실데이터 연동 지역</div>
+              </Card>
+            )}
 
             {/* 맞춤 추천 배너 */}
             <Card style={{ marginBottom: 14 }} onClick={() => setTab("plan")}>
@@ -996,6 +1054,7 @@ export default function CareRoadApp() {
             </Card>
 
             {/* 식후 산책 */}
+            {recWalk && (
             <Card style={{ marginBottom: 14 }} onClick={() => setTab("walk")}>
               <div className="flex items-center gap-3">
                 <Squircle emoji={recWalk.emoji} bg={C.safeSoft} />
@@ -1010,8 +1069,10 @@ export default function CareRoadApp() {
                 <ChevronRight size={18} color={C.muted} />
               </div>
             </Card>
+            )}
 
             {/* 드라이브 */}
+            {recDrive && (
             <Card onClick={() => setTab("drive")}>
               <div className="flex items-center gap-3">
                 <Squircle emoji={recDrive.emoji} bg={C.gradSoft} />
@@ -1023,9 +1084,17 @@ export default function CareRoadApp() {
                 <ChevronRight size={18} color={C.muted} />
               </div>
             </Card>
+            )}
 
             {/* 안심 인프라 */}
             <div style={{ fontSize: 17, fontWeight: 800, margin: "24px 2px 10px", letterSpacing: "-0.02em" }}>내 주변 안심 인프라</div>
+            {!data.infra && (
+              <Card style={{ textAlign: "center", padding: "26px 18px" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800 }}>지역 인프라 정보를 불러오는 중이에요</div>
+                <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>심평원 병원·약국 / E-Gen 응급의료 연동</div>
+              </Card>
+            )}
+            {data.infra && (
             <Card>
               {data.infra.pharmacies.map((p) => (
                 <div key={p.name} className="flex items-center gap-3" style={{ padding: "7px 0" }}>
@@ -1042,6 +1111,7 @@ export default function CareRoadApp() {
                   </span>
                 </div>
               ))}
+              {data.infra.er && (
               <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
                 <Squircle emoji="⛑️" size={38} bg={C.dangerSoft} />
                 <div style={{ flex: 1 }}>
@@ -1050,7 +1120,8 @@ export default function CareRoadApp() {
                 </div>
                 <span style={{ fontSize: 11, fontWeight: 800, color: C.danger, background: C.dangerSoft, borderRadius: 8, padding: "4px 8px" }}>{data.infra.er.open}</span>
               </div>
-              {profile.diseases.includes("kidney") && (
+              )}
+              {profile.diseases.includes("kidney") && data.infra.dialysis && (
                 <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
                   <Squircle emoji="🩺" size={38} bg="#EAF3FF" />
                   <div style={{ flex: 1 }}>
@@ -1060,6 +1131,7 @@ export default function CareRoadApp() {
                   <span style={{ fontSize: 11, fontWeight: 800, color: C.primary, background: "#EAF3FF", borderRadius: 8, padding: "4px 8px" }}>여행투석</span>
                 </div>
               )}
+              {data.infra.toilets != null && (
               <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
                 <Squircle emoji="🚻" size={38} bg={C.bg} />
                 <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: C.ink }}>
@@ -1067,10 +1139,12 @@ export default function CareRoadApp() {
                   <div style={{ fontSize: 11.5, color: C.muted, marginTop: 1 }}>산책 · 드라이브 코스 위에 표시돼요</div>
                 </div>
               </div>
+              )}
               <div style={{ fontSize: 10.5, color: C.muted, marginTop: 8 }}>
                 심평원 병원·약국 / E-Gen 응급의료 / 공중화장실 표준데이터 (전부 무료)
               </div>
             </Card>
+            )}
           </div>
         )}
 
@@ -1149,6 +1223,14 @@ export default function CareRoadApp() {
             )}
 
             {/* 타임라인 */}
+            {plan.length === 0 && (
+              <Card style={{ textAlign: "center", padding: "34px 18px" }}>
+                <div style={{ fontSize: 14, fontWeight: 800 }}>
+                  {live.loading ? "이 지역 데이터를 불러오는 중..." : "일정을 구성할 식당 데이터가 아직 없어요"}
+                </div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>식당 데이터가 준비되면 자동으로 일정이 구성돼요</div>
+              </Card>
+            )}
             <div>
               {plan.map((slot, i) => (
                 <div key={slot.time} className="flex gap-3" style={{ position: "relative", paddingBottom: i < plan.length - 1 ? 16 : 0 }}>
@@ -1207,13 +1289,13 @@ export default function CareRoadApp() {
               <Chip active={showMap} onClick={() => setShowMap(!showMap)}>🗺️ 지도</Chip>
             </div>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: C.muted, background: C.card, borderRadius: 12, padding: "8px 12px", marginBottom: 12, boxShadow: "0 1px 4px rgba(23,27,33,0.05)" }}>
-              🚦 {(CONGESTION[region.name] || CONGESTION["강릉"]).note} · 공사x티맵 혼잡도 예측 기반
+              🚦 {(CONGESTION[region.name] || CONGESTION_DEFAULT).note} · 공사x티맵 혼잡도 예측 기반
             </div>
 
             {showMap && (
               <div style={{ marginBottom: 14 }}>
                 <MapView
-                  center={[REGION_GEO[region.name]?.lat || 37.75, REGION_GEO[region.name]?.lon || 128.9]}
+                  center={[region.lat || 37.75, region.lon || 128.9]}
                   zoom={12}
                   height={300}
                   markers={foodList.filter((r) => r.lat).map((r) => ({
@@ -1381,6 +1463,7 @@ export default function CareRoadApp() {
                           </div>
                         </div>
 
+                        {data.walks.find((w) => w.id === r.walkId) && (
                         <button
                           onClick={() => setTab("walk")}
                           className="flex items-center justify-center gap-1.5"
@@ -1392,6 +1475,7 @@ export default function CareRoadApp() {
                         >
                           🚶 식후 산책: {data.walks.find((w) => w.id === r.walkId)?.name} <ChevronRight size={14} />
                         </button>
+                        )}
                       </div>
                     )}
                   </Card>
@@ -1412,6 +1496,14 @@ export default function CareRoadApp() {
             <SectionTitle emoji="🚶" sub={"두루누비 GPX + 무장애 정보 기반 · 내 보행 수준(" + MOBILITY.find((m) => m.id === profile.mobility)?.label + ") 반영"}>
               식후 산책 코스
             </SectionTitle>
+            {data.walks.length === 0 && (
+              <Card style={{ textAlign: "center", padding: "34px 18px" }}>
+                <div style={{ fontSize: 14, fontWeight: 800 }}>이 지역 산책 코스는 준비 중이에요</div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 5, lineHeight: 1.6 }}>
+                  두루누비 · 무장애 여행정보 연동 예정<br />강릉 · 경주 · 제주 데모 지역에서 체험할 수 있어요
+                </div>
+              </Card>
+            )}
             {wx.outdoor !== "all" && (
               <div style={{ background: TONE[wx.tone].bg, borderRadius: 14, padding: "11px 14px", marginBottom: 14, fontSize: 12.5, fontWeight: 700, color: TONE[wx.tone].fg, lineHeight: 1.5 }}>
                 {wx.emoji} 오늘은 {wx.label} - 야외 산책보다 실내 걷기를 권해요. 추천 탭에서 실내 대체 코스를 확인하세요.
@@ -1486,6 +1578,14 @@ export default function CareRoadApp() {
             <SectionTitle emoji="🚗" sub="실제 차량 이동 데이터(공공데이터포털 연관관광지)로 검증된 코스예요.">
               무리 없는 드라이브
             </SectionTitle>
+            {data.drives.length === 0 && (
+              <Card style={{ textAlign: "center", padding: "34px 18px" }}>
+                <div style={{ fontSize: 14, fontWeight: 800 }}>이 지역 드라이브 코스는 준비 중이에요</div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 5, lineHeight: 1.6 }}>
+                  연관관광지(티맵) 데이터 연동 예정<br />강릉 · 경주 · 제주 데모 지역에서 체험할 수 있어요
+                </div>
+              </Card>
+            )}
             <div className="flex flex-col gap-3">
               {data.drives.map((d) => {
                 const dOpen = openDrive === d.id;
@@ -1593,10 +1693,10 @@ export default function CareRoadApp() {
         </div>
       </div>
 
-      {/* 지역 선택 바텀시트 */}
+      {/* 지역 선택 바텀시트 - 시도 -> 시군구 2단계 (TourAPI areaCode2) */}
       {regionSheet && (
         <div
-          onClick={() => setRegionSheet(false)}
+          onClick={closeSheet}
           style={{
             position: "fixed", inset: 0, zIndex: 55, background: "rgba(25,31,40,0.5)",
             backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
@@ -1605,37 +1705,99 @@ export default function CareRoadApp() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ width: "100%", maxWidth: 420, background: "#FFF", borderRadius: "28px 28px 0 0", padding: "22px 22px 30px", fontFamily: FONT }}
+            style={{ width: "100%", maxWidth: 420, background: "#FFF", borderRadius: "28px 28px 0 0", padding: "22px 22px 30px", fontFamily: FONT, maxHeight: "80vh", overflowY: "auto" }}
           >
-            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>어디로 떠나세요?</div>
-            <p style={{ fontSize: 12.5, color: C.muted, marginBottom: 16 }}>
-              지역을 바꾸면 맛집 · 산책 · 인프라가 해당 지역 기준으로 바뀌어요.
-            </p>
-            <div className="flex flex-col gap-2">
-              {REGIONS.map((r) => (
-                <button
-                  key={r.name}
-                  onClick={() => { if (r.ready) { setRegion(r); setRegionSheet(false); } }}
-                  className="flex items-center justify-between"
-                  style={{
-                    width: "100%", padding: "14px 16px", borderRadius: 16, border: "none",
-                    background: region.name === r.name ? C.gradSoft : C.bg,
-                    fontFamily: FONT, cursor: r.ready ? "pointer" : "default",
-                    textAlign: "left", opacity: r.ready ? 1 : 0.45,
-                  }}
-                >
-                  <span style={{ fontSize: 15, fontWeight: 800, color: region.name === r.name ? C.primary : C.ink }}>
-                    {r.full}
-                  </span>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: r.ready ? C.primary : C.muted }}>
-                    {r.ready ? "체험 가능 · " : "확장 예정 · "}TourAPI {r.code}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div style={{ fontSize: 11, color: C.muted, marginTop: 12, lineHeight: 1.5 }}>
-              * 강릉 · 경주 · 제주는 데모 데이터로 체험 가능하며, 실서비스는 TourAPI 지역코드 파라미터로 전국이 동일하게 열립니다.
-            </div>
+            {!sheetSido ? (
+              <>
+                <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>어디로 떠나세요?</div>
+                <p style={{ fontSize: 12.5, color: C.muted, marginBottom: 14 }}>
+                  지역을 바꾸면 맛집 · 산책 · 인프라가 해당 지역 기준으로 바뀌어요.
+                </p>
+
+                {/* 데모 데이터 보기 - 심사 시연용 (전 기능 내장 데이터) */}
+                <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, margin: "0 2px 8px" }}>데모 데이터 보기 · 전 기능 체험</div>
+                <div className="flex gap-2" style={{ marginBottom: 16 }}>
+                  {DEMO_REGIONS.map((r) => (
+                    <button
+                      key={r.name}
+                      onClick={() => { setRegion(r); closeSheet(); setOpenId(null); setCatFilter("전체"); }}
+                      style={{
+                        flex: 1, padding: "12px 8px", borderRadius: 14, border: "none",
+                        background: region.demo && region.name === r.name ? C.gradSoft : C.bg,
+                        fontFamily: FONT, cursor: "pointer", textAlign: "center",
+                      }}
+                    >
+                      <div style={{ fontSize: 15, fontWeight: 800, color: region.demo && region.name === r.name ? C.primary : C.ink }}>{r.name}</div>
+                      <div style={{ fontSize: 10.5, fontWeight: 700, color: C.primary, marginTop: 2 }}>데모 체험</div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* 전국에서 찾기 - TourAPI 시도 목록 */}
+                <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, margin: "0 2px 8px" }}>전국에서 찾기 · TourAPI 실데이터</div>
+                {sheetLoading && !sidoList.length && (
+                  <div style={{ textAlign: "center", padding: 20, color: C.muted, fontSize: 13 }}>시도 목록 불러오는 중...</div>
+                )}
+                {!sheetLoading && !sidoList.length && (
+                  <div style={{ textAlign: "center", padding: 20, color: C.muted, fontSize: 12.5, lineHeight: 1.6 }}>
+                    지역 목록을 불러오지 못했어요.<br />위 데모 지역으로 체험해 보세요.
+                  </div>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+                  {sidoList.map((s) => (
+                    <button
+                      key={s.code}
+                      onClick={() => openSido(s)}
+                      style={{
+                        padding: "12px 6px", borderRadius: 14, border: "none",
+                        background: !region.demo && region.areaCode === s.code ? C.gradSoft : C.bg,
+                        fontFamily: FONT, fontSize: 13.5, fontWeight: 800, cursor: "pointer",
+                        color: !region.demo && region.areaCode === s.code ? C.primary : C.ink,
+                      }}
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 12, lineHeight: 1.5 }}>
+                  * 전국 지역은 TourAPI 실데이터로 열려요. 메뉴 안심정보가 아직 등록되지 않은 식당은 &quot;등록 대기&quot;로 정직하게 표시됩니다.
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2" style={{ marginBottom: 14 }}>
+                  <button
+                    onClick={() => { setSheetSido(null); setSigunguList([]); }}
+                    style={{ background: C.bg, border: "none", borderRadius: 999, width: 32, height: 32, cursor: "pointer", fontFamily: FONT, fontSize: 15, fontWeight: 800, color: C.ink }}
+                  >
+                    ←
+                  </button>
+                  <div>
+                    <div style={{ fontSize: 17, fontWeight: 800 }}>{sheetSido.name}</div>
+                    <div style={{ fontSize: 11.5, color: C.muted }}>시·군·구를 선택하세요</div>
+                  </div>
+                </div>
+                {sheetLoading && (
+                  <div style={{ textAlign: "center", padding: 20, color: C.muted, fontSize: 13 }}>시군구 목록 불러오는 중...</div>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+                  {sigunguList.map((sg) => (
+                    <button
+                      key={sg.code}
+                      onClick={() => selectSigungu(sg)}
+                      style={{
+                        padding: "12px 6px", borderRadius: 14, border: "none",
+                        background: !region.demo && region.areaCode === sheetSido.code && region.sigunguCode === sg.code ? C.gradSoft : C.bg,
+                        fontFamily: FONT, fontSize: 13, fontWeight: 700, cursor: "pointer",
+                        color: !region.demo && region.areaCode === sheetSido.code && region.sigunguCode === sg.code ? C.primary : C.ink,
+                      }}
+                    >
+                      {sg.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1721,9 +1883,11 @@ export default function CareRoadApp() {
             }}>
               📞 119 전화 연결
             </button>
-            <div style={{ fontSize: 11, color: C.muted, textAlign: "center", marginTop: 10 }}>
-              가까운 응급실: {data.infra.er.name} ({data.infra.er.dist})
-            </div>
+            {data.infra && data.infra.er && (
+              <div style={{ fontSize: 11, color: C.muted, textAlign: "center", marginTop: 10 }}>
+                가까운 응급실: {data.infra.er.name} ({data.infra.er.dist})
+              </div>
+            )}
           </div>
         </div>
       )}
