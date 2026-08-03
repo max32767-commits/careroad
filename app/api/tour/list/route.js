@@ -30,7 +30,9 @@ async function kakaoEnrich(list, kakaoKey) {
           next: { revalidate: 1800 },
         });
         if (!res.ok) return;
-        const doc = (await res.json())?.documents?.[0];
+        const docs = (await res.json())?.documents || [];
+        /* 음식점(FD6)·카페(CE7)만 매칭 - 주차장 등 부속 장소 오매칭 방지 */
+        const doc = docs.find((d) => d.category_group_code === "FD6" || d.category_group_code === "CE7");
         if (!doc) return;
         it.tel = it.tel || doc.phone || null;
         it.kakaoUrl = doc.place_url || null;
