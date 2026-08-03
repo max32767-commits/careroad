@@ -1,3 +1,5 @@
+import { svcKey } from "@/lib/apiKey";
+
 /* TourAPI(KorService2) areaCode2 프록시
    - areaCode 미지정: 시도 목록 / 지정: 해당 시도의 시군구 목록
    - 지역코드는 사실상 고정이라 24시간 캐시 */
@@ -13,7 +15,7 @@ export async function GET(request) {
   try {
     const url =
       `https://apis.data.go.kr/B551011/KorService2/areaCode2` +
-      `?serviceKey=${encodeURIComponent(key)}&numOfRows=50&pageNo=1` +
+      `?serviceKey=${svcKey(key)}&numOfRows=50&pageNo=1` +
       `&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
       (areaCode ? `&areaCode=${areaCode}` : "");
     const res = await fetch(url, { next: { revalidate: 86400 } });

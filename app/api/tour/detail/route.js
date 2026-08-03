@@ -1,3 +1,5 @@
+import { svcKey } from "@/lib/apiKey";
+
 /* TourAPI(KorService2) 상세 프록시: detailCommon2 + detailIntro2
    - 음식점(39): 영업시간·쉬는날·주차·대표/취급메뉴
    - 1시간 캐시 (상세정보는 자주 안 바뀜) */
@@ -15,7 +17,7 @@ export async function GET(request) {
   if (!contentId) return Response.json({ ok: false, reason: "no-id" });
 
   const base =
-    `?serviceKey=${encodeURIComponent(key)}&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
+    `?serviceKey=${svcKey(key)}&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
     `&contentId=${contentId}`;
 
   try {

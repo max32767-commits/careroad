@@ -1,3 +1,5 @@
+import { svcKey } from "@/lib/apiKey";
+
 /* TourAPI(KorService2) areaBasedList2 프록시
    - contentTypeId=39(음식점) / 14(문화시설·실내코스) 등
    - 30분 캐시, 실패 시 { ok:false } -> 클라이언트는 데모/빈 상태 유지 */
@@ -54,7 +56,7 @@ export async function GET(request) {
   try {
     const url =
       `https://apis.data.go.kr/B551011/KorService2/areaBasedList2` +
-      `?serviceKey=${encodeURIComponent(key)}&numOfRows=${numOfRows}&pageNo=1` +
+      `?serviceKey=${svcKey(key)}&numOfRows=${numOfRows}&pageNo=1` +
       `&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
       `&arrange=O&contentTypeId=${contentTypeId}&areaCode=${areaCode}` +
       (sigunguCode ? `&sigunguCode=${sigunguCode}` : "");

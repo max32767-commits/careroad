@@ -4,6 +4,8 @@
    - 실패 시 { ok:false } -> 클라이언트는 안내 문구 표시 */
 export const revalidate = 1800;
 
+import { svcKey } from "@/lib/apiKey";
+
 /* 간단 XML <item> 파서 (외부 라이브러리 없이) */
 function xmlItems(xml) {
   const items = [];
@@ -44,7 +46,7 @@ function distKm(lat1, lon1, lat2, lon2) {
 const fmtDist = (km) => (km == null || Number.isNaN(km) ? null : km < 10 ? `${km.toFixed(1)}km` : `${Math.round(km)}km`);
 
 export async function GET(request) {
-  const key = process.env.HIRA_KEY || process.env.EGEN_KEY || process.env.DATA_GO_KEY;
+  const key = svcKey(process.env.HIRA_KEY || process.env.EGEN_KEY || process.env.DATA_GO_KEY);
   if (!key) return Response.json({ ok: false, reason: "no-key" });
 
   const { searchParams } = new URL(request.url);

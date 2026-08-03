@@ -1,5 +1,6 @@
 import { toGrid, REGION_GEO } from "@/lib/grid";
 import { SIDO_INFO, midRegionOf } from "@/lib/regions";
+import { svcKey } from "@/lib/apiKey";
 
 // 기상청 단기예보(D+0~3) + 중기예보(D+4~10) + 에어코리아 -> 시나리오(sunny/rain/heat/dust) 매핑
 // 키가 없거나 호출 실패 시 { ok:false } 반환 -> 클라이언트는 데모 데이터 유지
@@ -46,7 +47,7 @@ function midScenarioOf(wf, rnSt, taMax) {
 const mmdd = (d) => `${d.getUTCMonth() + 1}.${d.getUTCDate()}`;
 
 export async function GET(request) {
-  const key = process.env.DATA_GO_KEY;
+  const key = svcKey(process.env.DATA_GO_KEY);
   if (!key) return Response.json({ ok: false, reason: "no-key" });
 
   const { searchParams } = new URL(request.url);
