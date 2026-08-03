@@ -310,6 +310,27 @@ const FORECAST = [
   { label: "", date: "7.30 목", w: "sunny", tier: "avg" },
 ];
 
+/* 오늘 기준 14일 예보 슬롯 동적 생성
+   - 시나리오는 데모 패턴으로 시작 -> /api/live가 단기(D+0~3)·중기(D+4~10)를 실데이터로 교체
+   - 마운트 후 적용 (SSR 정적 프리렌더와의 하이드레이션 불일치 방지) */
+const DEMO_WX_PATTERN = ["sunny", "rain", "heat", "dust", "sunny", "rain", "sunny", "sunny", "rain", "heat", "sunny", "sunny", "sunny", "sunny"];
+function makeForecast() {
+  const names = ["일", "월", "화", "수", "목", "금", "토"];
+  const out = [];
+  for (let i = 0; i < 14; i++) {
+    const d = new Date(Date.now() + 9 * 3600 * 1000);
+    d.setUTCDate(d.getUTCDate() + i);
+    out.push({
+      label: i === 0 ? "오늘" : i === 1 ? "내일" : i === 2 ? "모레" : "",
+      date: d.getUTCMonth() + 1 + "." + d.getUTCDate() + " " + names[d.getUTCDay()],
+      w: DEMO_WX_PATTERN[i] || "sunny",
+      tier: i <= 3 ? "short" : i <= 10 ? "mid" : "avg",
+      temp: null,
+    });
+  }
+  return out;
+}
+
 /* 예보 단계별 신뢰도 표시 */
 const TIER_INFO = {
   short: { name: "단기예보", conf: "신뢰도 높음", fg: "#0E8A6D", bg: "#EAF5F0" },
@@ -725,20 +746,24 @@ export default function CareRoadApp() {
   const wx = WEATHER[wKey];
   const wxToday = WEATHER[fc[0].w];
 
-  /* 실시간 예보: DATA_GO_KEY가 설정돼 있으면 단기 구간(D+0~3)을 실데이터로 교체 */
+  /* 마운트 후 예보 슬롯을 오늘 날짜 기준으로 재생성 */
+  useEffect(() => { setFc(makeForecast()); }, []);
+
+  /* 실시간 예보: 단기(D+0~3) + 중기(D+4~10) 구간을 실데이터로 교체 */
   useEffect(() => {
     let alive = true;
     const q = new URLSearchParams({
-      region: region.name, lat: String(region.lat || ""), lon: String(region.lon || ""), sido: region.sido || "",
+      region: region.name, lat: String(region.lat || ""), lon: String(region.lon || ""),
+      sido: region.sido || "", areaCode: String(region.areaCode || ""), sigungu: region.name,
     });
     fetch("/api/live?" + q.toString())
       .then((r) => r.json())
       .then((d) => {
         if (!alive || !d?.ok || !d.days?.length) return;
         setFc((prev) => prev.map((slot, i) => {
-          const day = d.days[i];
-          if (!day || slot.tier !== "short") return slot;
-          return { ...slot, w: day.w };
+          const day = d.days.find((x) => x.offset === i);
+          if (!day || slot.tier === "avg") return slot;
+          return { ...slot, w: day.w, temp: day.temp || slot.temp };
         }));
         setLiveWx(true);
       })
@@ -1026,7 +1051,7 @@ export default function CareRoadApp() {
                 </span>
               )}
               <span className="flex items-center gap-1" style={{ fontSize: 12, fontWeight: 700, color: TONE[wxToday.tone].fg, background: TONE[wxToday.tone].bg, borderRadius: 999, padding: "5px 11px" }}>
-                {wxToday.emoji} 오늘 {wxToday.label} · 미세먼지 {wxToday.pm} · {wxToday.temp}
+                {wxToday.emoji} 오늘 {wxToday.label} · 미세먼지 {wxToday.pm} · {fc[0].temp || wxToday.temp}
               </span>
             </div>
 
@@ -1231,7 +1256,7 @@ export default function CareRoadApp() {
                   {fc[dayIdx].tier === "avg" ? "🌤" : wx.emoji} {fc[dayIdx].date}
                   {fc[dayIdx].tier === "avg"
                     ? " 예보 확정 전"
-                    : " " + wx.label + " · 미세먼지 " + wx.pm + " · " + wx.temp}
+                    : " " + wx.label + " · 미세먼지 " + wx.pm + " · " + (fc[dayIdx].temp || wx.temp)}
                 </div>
                 <span style={{
                   fontSize: 10, fontWeight: 800, borderRadius: 7, padding: "3px 7px", flexShrink: 0,
@@ -1247,7 +1272,7 @@ export default function CareRoadApp() {
                     (wKey === "dust" && profile.diseases.includes("resp") ? " · 🫁 호흡기 질환 등록자 - 이날 외출 비권고" : "")}
               </div>
               <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6 }}>
-                {TIER_INFO[fc[dayIdx].tier].conf}{liveWx && fc[dayIdx].tier === "short" ? " · 기상청 실시간 연동됨" : ""}
+                {TIER_INFO[fc[dayIdx].tier].conf}{liveWx && fc[dayIdx].tier !== "avg" ? " · 기상청 실시간 연동됨" : ""}
               </div>
               {fc[dayIdx].tier !== "short" && (
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: C.primary, background: "#FFFFFF", borderRadius: 10, padding: "7px 10px", marginTop: 8 }}>
