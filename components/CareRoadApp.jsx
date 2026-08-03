@@ -771,16 +771,17 @@ export default function CareRoadApp() {
     return () => { alive = false; };
   }, [region]);
 
-  /* 실데이터 지역: TourAPI 식당(39) + 실내 문화시설(14) 로드 */
+  /* 실데이터 지역: TourAPI 식당(39) + 실내 문화시설(14) + 안심 인프라 로드 */
   useEffect(() => {
     if (region.demo) return;
     let alive = true;
-    setLiveData((p) => ({ ...p, restaurants: [], indoor: [], loading: true }));
+    setLiveData((p) => ({ ...p, restaurants: [], indoor: [], infra: null, loading: true }));
     const base = "/api/tour/list?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "");
     Promise.all([
       fetch(base + "&contentTypeId=39&numOfRows=20").then((r) => r.json()).catch(() => null),
       fetch(base + "&contentTypeId=14&numOfRows=8").then((r) => r.json()).catch(() => null),
-    ]).then(([food, culture]) => {
+      fetch("/api/infra?lat=" + region.lat + "&lon=" + region.lon).then((r) => r.json()).catch(() => null),
+    ]).then(([food, culture, infraRes]) => {
       if (!alive) return;
       const restaurants = (food && food.ok ? food.list : []).map((it) => ({
         id: it.contentId, pending: true, verified: "crowd",
@@ -792,7 +793,11 @@ export default function CareRoadApp() {
       const indoor = (culture && culture.ok ? culture.list : []).slice(0, 5).map((it) => ({
         name: it.name, emoji: "🏛️", sub: "실내 문화시설 · 우천 대체 코스",
       }));
-      setLiveData((p) => ({ ...p, restaurants, indoor, loading: false }));
+      /* 인프라: 실패 시 error 플래그 -> UI에서 안내 문구 (타지역 데모 데이터로 속이지 않음) */
+      const infra = infraRes && infraRes.ok
+        ? { ...infraRes.infra }
+        : { pharmacies: [], er: null, dialysis: null, toilets: null, error: true };
+      setLiveData((p) => ({ ...p, restaurants, indoor, infra, loading: false }));
     });
     return () => { alive = false; };
   }, [region]);
@@ -1170,6 +1175,11 @@ export default function CareRoadApp() {
             )}
             {data.infra && (
             <Card>
+              {data.infra.error && (
+                <div style={{ fontSize: 12.5, color: C.muted, padding: "6px 0", lineHeight: 1.6 }}>
+                  이 지역 인프라 정보를 불러오지 못했어요.<br />잠시 후 다시 시도해 주세요.
+                </div>
+              )}
               {data.infra.pharmacies.map((p) => (
                 <div key={p.name} className="flex items-center gap-3" style={{ padding: "7px 0" }}>
                   <Squircle emoji="💊" size={38} bg={C.bg} />
@@ -1181,7 +1191,7 @@ export default function CareRoadApp() {
                     fontSize: 11, fontWeight: 800, borderRadius: 8, padding: "4px 8px",
                     color: p.night ? C.safe : C.muted, background: p.night ? C.safeSoft : C.bg,
                   }}>
-                    {p.open}
+                    {p.open || "운영시간 전화 확인"}
                   </span>
                 </div>
               ))}
@@ -1202,7 +1212,7 @@ export default function CareRoadApp() {
                     <span style={{ fontSize: 14, fontWeight: 700 }}>{data.infra.dialysis.name}</span>
                     <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{data.infra.dialysis.dist}</span>
                   </div>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: C.primary, background: "#EAF3FF", borderRadius: 8, padding: "4px 8px" }}>여행투석</span>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: C.primary, background: "#EAF3FF", borderRadius: 8, padding: "4px 8px" }}>{region.demo ? "여행투석" : "전화 확인"}</span>
                 </div>
               )}
               {data.infra.toilets != null && (
