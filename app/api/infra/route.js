@@ -76,7 +76,7 @@ export async function GET(request) {
   try {
     const url =
       `https://apis.data.go.kr/B552657/ErmctInfoInqireService/getEgytLcinfoInqire` +
-      `?serviceKey=${key}&pageNo=1&numOfRows=1&LON=${lon}&LAT=${lat}`;
+      `?serviceKey=${key}&pageNo=1&numOfRows=1&WGS84_LON=${lon}&WGS84_LAT=${lat}`;
     const items = await fetchItems(url);
     const it = items[0];
     if (it && it.dutyName) {
