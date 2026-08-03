@@ -13,6 +13,33 @@ const CAT3_MAP = {
   A05020900: "카페",
 };
 
+/* 카카오 로컬 보강: 전화·최신 상호·상세 링크 (키 없으면 조용히 건너뜀)
+   - 좌표 반경 500m 내 동일 상호 키워드 검색으로 매칭
+   - 상호는 TourAPI명과 포함 관계일 때만 카카오 최신 상호로 교체 (오매칭 방지) */
+async function kakaoEnrich(list, kakaoKey) {
+  await Promise.all(
+    list.slice(0, 10).map(async (it) => {
+      try {
+        const url =
+          "https://dapi.kakao.com/v2/local/search/keyword.json?query=" + encodeURIComponent(it.name) +
+          (it.lng && it.lat ? `&x=${it.lng}&y=${it.lat}&radius=500&sort=distance` : "");
+        const res = await fetch(url, {
+          headers: { Authorization: "KakaoAK " + kakaoKey },
+          next: { revalidate: 1800 },
+        });
+        if (!res.ok) return;
+        const doc = (await res.json())?.documents?.[0];
+        if (!doc) return;
+        it.tel = it.tel || doc.phone || null;
+        it.kakaoUrl = doc.place_url || null;
+        const kn = (doc.place_name || "").trim();
+        if (kn && (kn.includes(it.name) || it.name.includes(kn))) it.name = kn;
+        it.kakao = true;
+      } catch (_) {}
+    })
+  );
+}
+
 export async function GET(request) {
   const key = process.env.TOUR_API_KEY || process.env.DATA_GO_KEY;
   if (!key) return Response.json({ ok: false, reason: "no-key" });
@@ -48,6 +75,12 @@ export async function GET(request) {
         cat: CAT3_MAP[it.cat3] || "기타",
         image: it.firstimage || null,
       }));
+
+    /* 음식점 목록만 카카오 보강 (키 없으면 조용히 폴백) */
+    const kakaoKey = process.env.KAKAO_REST_KEY;
+    if (kakaoKey && contentTypeId === "39" && list.length) {
+      await kakaoEnrich(list, kakaoKey);
+    }
 
     return Response.json({ ok: true, contentTypeId, count: list.length, list });
   } catch (e) {

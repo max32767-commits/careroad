@@ -787,7 +787,8 @@ export default function CareRoadApp() {
         id: it.contentId, pending: true, verified: "crowd",
         name: it.name, lat: it.lat, lng: it.lng,
         cat: it.cat, area: region.name, dist: null, rating: null,
-        sources: ["tour"], certs: [], features: [], menus: [], walkId: null,
+        sources: it.kakao ? ["tour", "kakao"] : ["tour"], kakaoUrl: it.kakaoUrl || null,
+        certs: [], features: [], menus: [], walkId: null,
         info: { addr: it.addr, tel: it.tel, hours: null, closed: null, price: null },
       }));
       const indoor = (culture && culture.ok ? culture.list : []).slice(0, 5).map((it) => ({
@@ -835,16 +836,25 @@ export default function CareRoadApp() {
       .finally(() => setSheetLoading(false));
   };
 
-  /* 시군구 확정 -> 실데이터 지역으로 전환 (좌표는 시도 대표값, 카카오 보강 시 정밀화) */
+  /* 시군구 확정 -> 실데이터 지역으로 전환
+     좌표: 시도 대표값으로 즉시 전환 후, 카카오 지오코딩 성공 시 시군구 중심으로 정밀화 */
   const selectSigungu = (sg) => {
     const sido = SIDO_INFO[sheetSido.code] || {};
+    const full = sheetSido.name + " " + sg.name;
     setRegion({
-      name: sg.name, full: sheetSido.name + " " + sg.name, demo: false,
+      name: sg.name, full, demo: false,
       areaCode: sheetSido.code, sigunguCode: sg.code,
       lat: sido.lat, lon: sido.lon, sido: sido.air || sheetSido.name,
     });
     setRegionSheet(false); setSheetSido(null); setSigunguList([]);
     setOpenId(null); setCatFilter("전체");
+    fetch("/api/local/geocode?query=" + encodeURIComponent(full))
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d || !d.ok) return; /* 키 없음·실패 -> 시도 대표좌표 유지 */
+        setRegion((prev) => (prev.full === full ? { ...prev, lat: d.lat, lon: d.lon } : prev));
+      })
+      .catch(() => {});
   };
 
   const closeSheet = () => { setRegionSheet(false); setSheetSido(null); setSigunguList([]); };
@@ -1495,12 +1505,14 @@ export default function CareRoadApp() {
                             )}
                             <div className="flex gap-2" style={{ marginTop: 11 }}>
                               <button
+                                onClick={() => { if (info.tel) window.location.href = "tel:" + String(info.tel).replace(/[^0-9+]/g, ""); }}
                                 className="flex-1 flex items-center justify-center gap-1"
-                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: C.ink, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: info.tel ? C.ink : C.muted, cursor: info.tel ? "pointer" : "default", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
                               >
                                 <Phone size={13} color={C.primary} /> 전화
                               </button>
                               <button
+                                onClick={() => window.open(r.kakaoUrl || "https://map.kakao.com/link/search/" + encodeURIComponent(r.name), "_blank")}
                                 className="flex-1 flex items-center justify-center gap-1"
                                 style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: "#B8860B", cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
                               >
