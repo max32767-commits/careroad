@@ -114,7 +114,8 @@ const CERTS = {
   guide: { label: "미식가이드", emoji: "⭐", weight: 6 },
 };
 
-const CAT_EMOJI = { 한식: "🍚", 중식: "🥟", 일식: "🍣", 양식: "🥗", 카페: "☕" };
+const CAT_EMOJI = { 한식: "🍚", 중식: "🥟", 일식: "🍣", 양식: "🥗", 카페: "☕", 기타: "🍽️" };
+const catEmoji = (c) => CAT_EMOJI[c] || "🍽️";
 
 /* 관광지 혼잡도 예측 - 한국관광공사 x 티맵모빌리티 개방 데이터(한국관광 데이터랩) 목업
    실서비스: 관광지 방문자 집중률·혼잡도 예측 데이터로 대체 */
@@ -452,6 +453,18 @@ const sodiumTone = (s) => (s === "높음" ? C.danger : s === "보통" ? C.warn :
 
 function calcSafety(r, profile) {
   const { allergens, diseases, mobility } = profile;
+  /* 실데이터 식당(메뉴 안심정보 등록 전): 인증·기본정보 기반으로만 산출
+     - 미검증 식당이 '안심(80+)' 구간에 오르지 않도록 75점 상한 */
+  if (r.pending) {
+    let score = 55;
+    const reasons = [];
+    (r.certs || []).forEach((c) => { score += CERTS[c].weight; });
+    if (r.info && r.info.tel) score += 2;
+    if (r.info && r.info.addr) score += 2;
+    if ((r.certs || []).length) reasons.push("공공 인증 " + r.certs.length + "종 확인");
+    reasons.push("메뉴 안심정보 등록 대기 - 기본정보 기반 점수예요");
+    return { score: Math.min(score, 75), conflict: [], reasons, pending: true };
+  }
   const conflict = r.menus.filter((m) => m.allergens.some((a) => allergens.includes(a)));
   let score = 55 + r.features.length * 6 + (r.menus.length - conflict.length) * 4;
   const reasons = [];
@@ -733,6 +746,42 @@ export default function CareRoadApp() {
     return () => { alive = false; };
   }, [region]);
 
+  /* 실데이터 지역: TourAPI 식당(39) + 실내 문화시설(14) 로드 */
+  useEffect(() => {
+    if (region.demo) return;
+    let alive = true;
+    setLiveData((p) => ({ ...p, restaurants: [], indoor: [], loading: true }));
+    const base = "/api/tour/list?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "");
+    Promise.all([
+      fetch(base + "&contentTypeId=39&numOfRows=20").then((r) => r.json()).catch(() => null),
+      fetch(base + "&contentTypeId=14&numOfRows=8").then((r) => r.json()).catch(() => null),
+    ]).then(([food, culture]) => {
+      if (!alive) return;
+      const restaurants = (food && food.ok ? food.list : []).map((it) => ({
+        id: it.contentId, pending: true, verified: "crowd",
+        name: it.name, lat: it.lat, lng: it.lng,
+        cat: it.cat, area: region.name, dist: null, rating: null,
+        sources: ["tour"], certs: [], features: [], menus: [], walkId: null,
+        info: { addr: it.addr, tel: it.tel, hours: null, closed: null, price: null },
+      }));
+      const indoor = (culture && culture.ok ? culture.list : []).slice(0, 5).map((it) => ({
+        name: it.name, emoji: "🏛️", sub: "실내 문화시설 · 우천 대체 코스",
+      }));
+      setLiveData((p) => ({ ...p, restaurants, indoor, loading: false }));
+    });
+    return () => { alive = false; };
+  }, [region]);
+
+  /* 실데이터 식당 상세(영업시간·쉬는날·주차·메뉴) - 카드 펼침 시 1회 로드 */
+  const [detailMap, setDetailMap] = useState({});
+  const loadDetail = (r) => {
+    if (!r.pending || detailMap[r.id]) return;
+    fetch("/api/tour/detail?contentId=" + r.id + "&contentTypeId=39")
+      .then((res) => res.json())
+      .then((d) => { if (d && d.ok) setDetailMap((m) => ({ ...m, [r.id]: d })); })
+      .catch(() => {});
+  };
+
   /* 지역 시트: 시도 목록 로드 (최초 1회) */
   useEffect(() => {
     if (!regionSheet || sidoList.length) return;
@@ -994,7 +1043,7 @@ export default function CareRoadApp() {
                 <div>
                   <div style={{ fontSize: 20, fontWeight: 800 }}>{topPick.name}</div>
                   <div style={{ fontSize: 13, opacity: 0.85, marginTop: 3 }}>
-                    {CAT_EMOJI[topPick.cat]} {topPick.cat} · {topPick.area} · {topPick.dist}
+                    {[catEmoji(topPick.cat) + " " + topPick.cat, topPick.area, topPick.dist].filter(Boolean).join(" · ")}
                   </div>
                 </div>
                 <div style={{
@@ -1020,14 +1069,14 @@ export default function CareRoadApp() {
                 ))}
               </div>
               <button
-                onClick={() => { setTab("food"); setOpenId(topPick.id); }}
+                onClick={() => { setTab("food"); setOpenId(topPick.id); loadDetail(topPick); }}
                 style={{
                   width: "100%", height: 46, marginTop: 14, borderRadius: 14, border: "none",
                   background: "rgba(255,255,255,0.95)", color: C.primary,
                   fontFamily: FONT, fontSize: 14.5, fontWeight: 800, cursor: "pointer",
                 }}
               >
-                메뉴별 알러지 확인하기
+                {topPick.safety.pending ? "식당 기본정보 확인하기" : "메뉴별 알러지 확인하기"}
               </button>
             </div>
             )}
@@ -1315,8 +1364,17 @@ export default function CareRoadApp() {
                 const open = openId === r.id;
                 const { score, conflict } = r.safety;
                 const st = visitStatus(r, region.name);
+                /* 실데이터 식당: TourAPI 상세(영업시간·쉬는날·주차·메뉴)와 병합 */
+                const det = r.pending ? detailMap[r.id] : null;
+                const info = r.info && {
+                  ...r.info,
+                  hours: r.info.hours || (det && det.hours),
+                  closed: r.info.closed || (det && det.closed),
+                  parking: det && det.parking,
+                  tel: r.info.tel || (det && det.tel),
+                };
                 return (
-                  <Card key={r.id} onClick={() => setOpenId(open ? null : r.id)}>
+                  <Card key={r.id} onClick={() => { const next = open ? null : r.id; setOpenId(next); if (next) loadDetail(r); }}>
                     <div className="flex items-center gap-3">
                       {/* 랭킹 번호 */}
                       <div style={{
@@ -1325,14 +1383,16 @@ export default function CareRoadApp() {
                       }}>
                         {idx + 1}
                       </div>
-                      <Squircle emoji={CAT_EMOJI[r.cat]} size={46} />
+                      <Squircle emoji={catEmoji(r.cat)} size={46} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 16, fontWeight: 800 }}>{r.name}</div>
                         <div className="flex items-center gap-1.5" style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
-                          <span>{r.area} · {r.dist}</span>
-                          <span className="flex items-center gap-0.5">
-                            <Star size={10} fill={C.warn} color={C.warn} />{r.rating}
-                          </span>
+                          <span>{[r.area, r.dist].filter(Boolean).join(" · ")}</span>
+                          {r.rating != null && (
+                            <span className="flex items-center gap-0.5">
+                              <Star size={10} fill={C.warn} color={C.warn} />{r.rating}
+                            </span>
+                          )}
                         </div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, marginTop: 4, color: st.color }}>
                           {st.dot} {st.t}
@@ -1348,13 +1408,15 @@ export default function CareRoadApp() {
                       </div>
                     )}
 
-                    {/* 알러지 상태 바 */}
+                    {/* 알러지 상태 바 - 안심정보 미등록 식당은 대기 상태로 정직하게 표시 */}
                     <div className="flex items-center gap-1.5" style={{
                       marginTop: 10, fontSize: 12.5, fontWeight: 700, borderRadius: 12, padding: "9px 12px",
-                      color: conflict.length ? C.danger : C.safe,
-                      background: conflict.length ? C.dangerSoft : C.safeSoft,
+                      color: r.pending ? C.warn : conflict.length ? C.danger : C.safe,
+                      background: r.pending ? "#FBF1E3" : conflict.length ? C.dangerSoft : C.safeSoft,
                     }}>
-                      {conflict.length
+                      {r.pending
+                        ? <><Info size={14} /> 안심정보 등록 대기 - 알러지 정보 미확인</>
+                        : conflict.length
                         ? <><AlertTriangle size={14} /> 내 알러지 성분 포함 메뉴 {conflict.length}개</>
                         : <><ShieldCheck size={14} /> 전 메뉴 내 알러지 무관</>}
                       <ChevronDown size={14} style={{ marginLeft: "auto", transform: open ? "rotate(180deg)" : "none", transition: "transform .25s" }} />
@@ -1364,20 +1426,38 @@ export default function CareRoadApp() {
                     {open && (
                       <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 14 }}>
                         {/* 기본 정보 - TourAPI detailCommon/detailIntro + 카카오 로컬 연동 지점 */}
-                        {r.info && (
+                        {info && (
                           <div style={{ background: C.bg, borderRadius: 14, padding: "12px 13px", marginBottom: 12 }}>
-                            <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
-                              <MapPin size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
-                              <span>{r.info.addr}</span>
-                            </div>
-                            <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
-                              <Clock size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
-                              <span>{r.info.hours} · <b style={{ color: C.danger, fontWeight: 700 }}>{r.info.closed}</b></span>
-                            </div>
-                            <div className="flex items-center gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6 }}>
-                              <span style={{ width: 13, textAlign: "center", color: C.muted, fontWeight: 700, flexShrink: 0 }}>₩</span>
-                              <span>{r.info.price}</span>
-                            </div>
+                            {info.addr && (
+                              <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
+                                <MapPin size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                                <span>{info.addr}</span>
+                              </div>
+                            )}
+                            {(info.hours || info.closed) && (
+                              <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
+                                <Clock size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                                <span>
+                                  {info.hours}
+                                  {info.closed && <> {info.hours ? "· " : ""}<b style={{ color: C.danger, fontWeight: 700 }}>{info.closed}</b></>}
+                                </span>
+                              </div>
+                            )}
+                            {r.pending && !info.hours && !det && (
+                              <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>영업시간·쉬는날 불러오는 중...</div>
+                            )}
+                            {info.parking && (
+                              <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
+                                <Car size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                                <span>주차: {info.parking}</span>
+                              </div>
+                            )}
+                            {info.price && (
+                              <div className="flex items-center gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6 }}>
+                                <span style={{ width: 13, textAlign: "center", color: C.muted, fontWeight: 700, flexShrink: 0 }}>₩</span>
+                                <span>{info.price}</span>
+                              </div>
+                            )}
                             <div className="flex gap-2" style={{ marginTop: 11 }}>
                               <button
                                 className="flex-1 flex items-center justify-center gap-1"
@@ -1405,6 +1485,27 @@ export default function CareRoadApp() {
                         )}
 
                         <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>메뉴별 안심 정보</div>
+                        {r.pending && (
+                          <div style={{ background: "#FBF1E3", borderRadius: 14, padding: "12px 13px", marginBottom: 8 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.warn }}>안심정보 등록 대기</div>
+                            <div style={{ fontSize: 12, color: C.ink, marginTop: 4, lineHeight: 1.6 }}>
+                              메뉴별 알러지·나트륨·당 정보가 아직 등록되지 않았어요.
+                              사장님 등록과 이용자 제보로 채워져요. 방문 전 전화로 알러지 문의를 권해요.
+                            </div>
+                            {det && det.menus && det.menus.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5" style={{ marginTop: 9 }}>
+                                {det.menus.map((m) => (
+                                  <span key={m} style={{ fontSize: 12, fontWeight: 700, color: C.ink, background: "#FFFFFF", borderRadius: 999, padding: "5px 11px" }}>
+                                    {m} <span style={{ color: C.muted, fontWeight: 600 }}>· 미확인</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {det && det.firstMenu && (
+                              <div style={{ fontSize: 11.5, color: C.muted, marginTop: 6 }}>대표 메뉴: {det.firstMenu} (TourAPI)</div>
+                            )}
+                          </div>
+                        )}
                         <div className="flex flex-col gap-2">
                           {r.menus.map((m) => {
                             const hit = m.allergens.filter((a) => profile.allergens.includes(a));
@@ -1431,14 +1532,18 @@ export default function CareRoadApp() {
                           })}
                         </div>
 
-                        <div style={{ fontSize: 13.5, fontWeight: 800, margin: "12px 0 8px" }}>배려 포인트</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {r.features.map((f) => (
-                            <span key={f} style={{ fontSize: 12, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 999, padding: "5px 11px" }}>
-                              {f}
-                            </span>
-                          ))}
-                        </div>
+                        {r.features.length > 0 && (
+                          <>
+                            <div style={{ fontSize: 13.5, fontWeight: 800, margin: "12px 0 8px" }}>배려 포인트</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {r.features.map((f) => (
+                                <span key={f} style={{ fontSize: 12, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 999, padding: "5px 11px" }}>
+                                  {f}
+                                </span>
+                              ))}
+                            </div>
+                          </>
+                        )}
 
                         <div className="flex flex-wrap gap-1.5" style={{ marginTop: 12 }}>
                           {r.sources.map((s) => <SourceBadge key={s} s={s} />)}
@@ -1454,8 +1559,11 @@ export default function CareRoadApp() {
                           <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>이 정보, 어떻게 검증됐나요?</div>
                           <div style={{ fontSize: 11.5, color: "#4A5361", lineHeight: 1.8 }}>
                             {r.certs.length > 0 && <div>✓ 공식 인증 {r.certs.length}종 - 공공데이터 대조 완료</div>}
+                            {r.pending && <div>✓ 기본정보(상호·주소·영업시간) - 한국관광공사 TourAPI 실데이터</div>}
                             <div>
-                              {r.verified === "owner"
+                              {r.pending
+                                ? "◌ 메뉴·알러지 정보 - 등록 대기 (사장님 등록 · 이용자 제보로 채워져요)"
+                                : r.verified === "owner"
                                 ? "✓ 메뉴·알러지 정보 - 사장님 직접 등록 (검증 배지)"
                                 : "◌ 메뉴·알러지 정보 - 이용자 제보, 교차 검증 진행 중"}
                             </div>
@@ -1483,7 +1591,9 @@ export default function CareRoadApp() {
               })}
               {foodList.length === 0 && (
                 <div style={{ textAlign: "center", padding: 40, color: C.muted, fontSize: 14 }}>
-                  조건에 맞는 식당이 없어요.<br />필터를 조정해 보세요.
+                  {!region.demo && live.loading
+                    ? <>TourAPI에서 이 지역 식당을 불러오는 중...</>
+                    : <>조건에 맞는 식당이 없어요.<br />필터를 조정해 보세요.</>}
                 </div>
               )}
             </div>
