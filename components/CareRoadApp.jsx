@@ -98,9 +98,9 @@ const ALLERGEN_GROUPS = [
 ];
 
 const MOBILITY = [
-  { id: "free", label: "제한 없음", emoji: "🏃" },
-  { id: "light", label: "저강도 선호", emoji: "🚶" },
-  { id: "barrier", label: "무장애 필요", emoji: "♿" },
+  { id: "free", label: "제한 없음", emoji: "🏃", desc: "계단·경사 상관없이 잘 걸어요" },
+  { id: "light", label: "천천히 조금만", emoji: "🚶", desc: "평지 위주의 짧은 코스가 좋아요" },
+  { id: "barrier", label: "휠체어·지팡이 사용", emoji: "♿", desc: "보행보조기구를 사용해요 - 계단 없는 무장애 코스만 추천해요" },
 ];
 
 /* 대상 지역 - TourAPI areaCode2 기반 전국 시도·시군구 선택 (lib/regions.js)
@@ -121,10 +121,10 @@ const PACES = [
   { id: "busy", label: "알차게", emoji: "⚡", desc: "명소 하나 더" },
 ];
 
+/* 네이버 API는 미연동으로 제외 - 데모 데이터에 남은 'naver' 소스는 렌더링에서 필터링 */
 const SOURCES = {
   tour: { label: "TourAPI", color: "#0072FF" },
   kakao: { label: "카카오", color: "#B8860B" },
-  naver: { label: "네이버", color: "#03C75A" },
   durunubi: { label: "두루누비", color: "#00A876" },
   barrier: { label: "무장애정보", color: "#7C3AED" },
   tmapOpen: { label: "연관관광지", color: "#FF6B6B" },
@@ -980,6 +980,9 @@ export default function CareRoadApp() {
                 </Chip>
               ))}
             </div>
+            <div style={{ fontSize: 11.5, color: C.muted, marginTop: 10 }}>
+              {MOBILITY.find((m) => m.id === profile.mobility)?.desc}
+            </div>
           </Card>
 
           <Card>
@@ -1619,12 +1622,6 @@ export default function CareRoadApp() {
                               >
                                 <Navigation size={13} /> 카카오맵
                               </button>
-                              <button
-                                className="flex-1 flex items-center justify-center gap-1"
-                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: "#03C75A", cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
-                              >
-                                <Navigation size={13} /> 네이버
-                              </button>
                             </div>
                             <div style={{ fontSize: 10.5, color: C.muted, marginTop: 7, textAlign: "center" }}>
                               티맵 내비 연결 지원 · 전화로 알러지 문의 후 방문을 권해요
@@ -1694,7 +1691,7 @@ export default function CareRoadApp() {
                         )}
 
                         <div className="flex flex-wrap gap-1.5" style={{ marginTop: 12 }}>
-                          {r.sources.map((s) => <SourceBadge key={s} s={s} />)}
+                          {r.sources.filter((s) => SOURCES[s]).map((s) => <SourceBadge key={s} s={s} />)}
                           {r.verified === "owner" && (
                             <span style={{ fontSize: 10, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 7, padding: "3px 7px" }}>
                               사장님 검증
@@ -1943,8 +1940,7 @@ export default function CareRoadApp() {
               <div><b style={{ color: SOURCES.barrier.color }}>무장애 여행정보</b> · 경사로, 접근성 시설</div>
               <div><b style={{ color: SOURCES.durunubi.color }}>두루누비</b> · 걷기길 GPX 코스</div>
               <div><b style={{ color: SOURCES.tmapOpen.color }}>연관관광지·혼잡도 예측</b> · 공사x티맵 이동 데이터 (공공데이터포털·데이터랩)</div>
-              <div><b style={{ color: SOURCES.kakao.color }}>카카오 로컬</b> · 반경 검색, 최신 상호 (무료 쿼터)</div>
-              <div><b style={{ color: SOURCES.naver.color }}>네이버 지역검색</b> · 상호·리뷰 보강, 지도 연결 (무료 쿼터)</div>
+              <div><b style={{ color: SOURCES.kakao.color }}>카카오 로컬</b> · 반경 검색, 좌표·최신 상호 보강 (무료 쿼터)</div>
               <div><b>기상청</b> · 단기예보(+3일) + 중기예보(+4~10일) / <b>에어코리아</b> · 대기질</div>
               <div><b>식약처</b> · 알레르기 19종, 영양성분, 위생등급제</div>
               <div><b>전국 표준데이터</b> · 모범음식점, 안심식당</div>
@@ -2141,11 +2137,14 @@ export default function CareRoadApp() {
               )}
             </div>
 
-            <button style={{
-              width: "100%", height: 54, borderRadius: 16, border: "none",
-              background: C.danger, color: "#FFF", fontFamily: FONT, fontSize: 17, fontWeight: 800,
-              cursor: "pointer", boxShadow: "0 8px 20px rgba(229,72,77,0.30)",
-            }}>
+            <button
+              onClick={() => { window.location.href = "tel:119"; }}
+              style={{
+                width: "100%", height: 54, borderRadius: 16, border: "none",
+                background: C.danger, color: "#FFF", fontFamily: FONT, fontSize: 17, fontWeight: 800,
+                cursor: "pointer", boxShadow: "0 8px 20px rgba(229,72,77,0.30)",
+              }}
+            >
               📞 119 전화 연결
             </button>
             {data.infra && data.infra.er && (
