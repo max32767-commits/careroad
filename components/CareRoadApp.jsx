@@ -536,10 +536,13 @@ function calcSafety(r, profile) {
   return { score, conflict, reasons };
 }
 
+/* 거리 미상(null) 코스는 정렬 시 뒤로 (실데이터 무장애 지점 등) */
+const lenKm = (w, fallback) => { const n = parseFloat(w.len); return Number.isNaN(n) ? fallback : n; };
+
 function pickWalk(profile, walks) {
   const pool = profile.mobility === "barrier" ? walks.filter((w) => w.barrierFree) : walks;
   return [...pool].sort((a, b) =>
-    profile.mobility !== "free" ? parseFloat(a.len) - parseFloat(b.len) : parseFloat(b.len) - parseFloat(a.len)
+    profile.mobility !== "free" ? lenKm(a, 99) - lenKm(b, 99) : lenKm(b, 0) - lenKm(a, 0)
   )[0];
 }
 
@@ -557,7 +560,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const cafes = foods.filter((r) => r.cat === "카페");
   const cafe = cafes.length ? cafes[seed % cafes.length] : null;
   const walkPool = profile.mobility === "barrier" ? data.walks.filter((x) => x.barrierFree) : data.walks;
-  const shortWalks = [...walkPool].sort((a, b) => parseFloat(a.len) - parseFloat(b.len));
+  const shortWalks = [...walkPool].sort((a, b) => lenKm(a, 99) - lenKm(b, 99));
   const morning = shortWalks.length ? shortWalks[seed % shortWalks.length] : null;
   const afterLunch = data.walks.find((x) => x.id === lunch.walkId && (profile.mobility !== "barrier" || x.barrierFree)) || shortWalks[0] || null;
   const drivePool = data.drives.filter((d) => d.tags.includes(profile.mobility));
@@ -568,18 +571,20 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const indoorB = data.indoor.length ? data.indoor[(seed + 1) % data.indoor.length] : null;
   const phar = (data.infra && data.infra.pharmacies) || [];
 
-  /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 (해당 데이터 없으면 슬롯 생략) */
+  /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 (해당 데이터 없으면 슬롯 생략)
+     실데이터 코스는 거리·시간이 없을 수 있어 있는 값만 이어붙임 */
+  const walkSub = (x, extra) => [x.len, x.time, x.slope && "경사 " + x.slope, extra].filter(Boolean).join(" · ") || "가벼운 산책";
   const slot1 =
     w.outdoor === "all"
-      ? (morning && { time: "09:30", emoji: morning.emoji, title: "가벼운 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 경사 " + morning.slope, note: "🚻 코스 주변 공중화장실 표시됨", bg: "#E9FAF4" })
+      ? (morning && { time: "09:30", emoji: morning.emoji, title: "가벼운 아침 산책 · " + morning.name, sub: walkSub(morning), note: "🚻 코스 주변 공중화장실 표시됨", bg: "#E9FAF4" })
       : w.outdoor === "morning"
-      ? (morning && { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: morning.len + " · " + morning.time + " · 폭염 전 이른 시간", note: w.tip, bg: "#FFF4E8" })
+      ? (morning && { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: walkSub(morning, "폭염 전 이른 시간"), note: w.tip, bg: "#FFF4E8" })
       : (indoorA && { time: "10:00", emoji: indoorA.emoji, title: "실내 관람 · " + indoorA.name, sub: indoorA.sub, note: w.tip, bg: "#EAF3FF" });
 
   /* 식후 슬롯: 야외 불가 시 실내 걷기로 대체 */
   const slot3 =
     w.outdoor === "all"
-      ? (afterLunch && { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: afterLunch.len + " · " + afterLunch.time + (afterLunch.barrierFree ? " · ♿ 무장애" : ""), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" })
+      ? (afterLunch && { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: walkSub(afterLunch, afterLunch.barrierFree ? "♿ 무장애" : null), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" })
       : (indoorB && { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" });
 
   const pharNote = phar[0] ? " · 경로에 " + phar[0].name : "";
@@ -801,13 +806,17 @@ export default function CareRoadApp() {
   useEffect(() => {
     if (region.demo) return;
     let alive = true;
-    setLiveData((p) => ({ ...p, restaurants: [], indoor: [], infra: null, loading: true }));
+    setLiveData((p) => ({ ...p, restaurants: [], indoor: [], infra: null, walks: [], drives: [], loading: true }));
     const base = "/api/tour/list?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "");
     Promise.all([
       fetch(base + "&contentTypeId=39&numOfRows=20").then((r) => r.json()).catch(() => null),
       fetch(base + "&contentTypeId=14&numOfRows=8").then((r) => r.json()).catch(() => null),
       fetch("/api/infra?lat=" + region.lat + "&lon=" + region.lon).then((r) => r.json()).catch(() => null),
-    ]).then(([food, culture, infraRes]) => {
+      fetch("/api/tour/walks?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "") +
+        "&sigungu=" + encodeURIComponent(region.name) + "&sido=" + encodeURIComponent(region.sido || ""))
+        .then((r) => r.json()).catch(() => null),
+      fetch("/api/tour/drives?lat=" + region.lat + "&lon=" + region.lon).then((r) => r.json()).catch(() => null),
+    ]).then(([food, culture, infraRes, walksRes, drivesRes]) => {
       if (!alive) return;
       const restaurants = (food && food.ok ? food.list : []).map((it) => ({
         id: it.contentId, pending: true, verified: "crowd",
@@ -824,7 +833,10 @@ export default function CareRoadApp() {
       const infra = infraRes && infraRes.ok
         ? { ...infraRes.infra }
         : { pharmacies: [], er: null, dialysis: null, toilets: null, error: true };
-      setLiveData((p) => ({ ...p, restaurants, indoor, infra, loading: false }));
+      /* 산책(두루누비+무장애) / 드라이브(연관관광지) - 실패 시 빈 배열 -> '준비 중' 유지 */
+      const walks = walksRes && walksRes.ok ? walksRes.walks : [];
+      const drives = drivesRes && drivesRes.ok ? drivesRes.drives : [];
+      setLiveData((p) => ({ ...p, restaurants, indoor, infra, walks, drives, loading: false }));
     });
     return () => { alive = false; };
   }, [region]);
@@ -1310,8 +1322,7 @@ export default function CareRoadApp() {
                   <div style={{ fontSize: 12, fontWeight: 800, color: C.safe, marginBottom: 2 }}>식후 산책 추천</div>
                   <div style={{ fontSize: 15.5, fontWeight: 800 }}>{recWalk.name}</div>
                   <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                    {recWalk.len} · {recWalk.time} · 경사 {recWalk.slope}
-                    {recWalk.barrierFree && " · ♿ 무장애"}
+                    {[recWalk.len, recWalk.time, recWalk.slope && "경사 " + recWalk.slope, recWalk.barrierFree && "♿ 무장애"].filter(Boolean).join(" · ") || "가벼운 산책 코스"}
                   </div>
                 </div>
                 <ChevronRight size={18} color={C.muted} />
@@ -1909,9 +1920,10 @@ export default function CareRoadApp() {
                         )}
                       </div>
                       <div className="flex items-center gap-2.5" style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
-                        <span className="flex items-center gap-1"><Footprints size={12} />{w.len}</span>
-                        <span className="flex items-center gap-1"><Clock size={12} />{w.time}</span>
-                        <span>경사 {w.slope}</span>
+                        {w.len && <span className="flex items-center gap-1"><Footprints size={12} />{w.len}</span>}
+                        {w.time && <span className="flex items-center gap-1"><Clock size={12} />{w.time}</span>}
+                        {w.slope && <span>경사 {w.slope}</span>}
+                        {!w.len && !w.time && !w.slope && <span>접근성 확인 지점</span>}
                       </div>
                     </div>
                     <ChevronDown size={16} color={C.muted} style={{ transform: wOpen ? "rotate(180deg)" : "none", transition: "transform .25s", flexShrink: 0 }} />
@@ -1922,10 +1934,12 @@ export default function CareRoadApp() {
                   {wOpen && w.detail && (
                     <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, background: C.bg, borderRadius: 14, padding: "12px 13px" }}>
                       <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 8 }}>코스 정보</div>
-                      <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
-                        <MapPin size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
-                        <span>시작: {w.detail.start}</span>
-                      </div>
+                      {w.detail.start && (
+                        <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5 }}>
+                          <MapPin size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
+                          <span>시작: {w.detail.start}</span>
+                        </div>
+                      )}
                       {w.detail.lat && (
                         <div style={{ marginTop: 10 }}>
                           <MapView
@@ -1934,14 +1948,18 @@ export default function CareRoadApp() {
                           />
                         </div>
                       )}
-                      <div style={{ marginTop: 8, borderLeft: "2px solid " + C.line, paddingLeft: 11, marginLeft: 5 }}>
-                        {w.detail.points.map((p) => (
-                          <div key={p} style={{ fontSize: 12, color: "#4A5361", lineHeight: 2 }}>{p}</div>
-                        ))}
-                      </div>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 8, padding: "6px 10px", marginTop: 9, display: "inline-block" }}>
-                        {w.detail.tip}
-                      </div>
+                      {w.detail.points.length > 0 && (
+                        <div style={{ marginTop: 8, borderLeft: "2px solid " + C.line, paddingLeft: 11, marginLeft: 5 }}>
+                          {w.detail.points.map((p) => (
+                            <div key={p} style={{ fontSize: 12, color: "#4A5361", lineHeight: 2 }}>{p}</div>
+                          ))}
+                        </div>
+                      )}
+                      {w.detail.tip && (
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 8, padding: "6px 10px", marginTop: 9, display: "inline-block" }}>
+                          {w.detail.tip}
+                        </div>
+                      )}
                       <button
                         className="flex items-center justify-center gap-1.5"
                         style={{ width: "100%", height: 42, marginTop: 11, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 13, fontWeight: 800, color: C.primary, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
@@ -1985,7 +2003,7 @@ export default function CareRoadApp() {
                       <div style={{ fontSize: 15.5, fontWeight: 800 }}>{d.name}</div>
                       <div className="flex items-center gap-2" style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
                         <span className="flex items-center gap-1"><Clock size={12} /> {d.time}</span>
-                        {d.detail && <span>총 {d.detail.dist}</span>}
+                        {d.detail && d.detail.dist && <span>총 {d.detail.dist}</span>}
                       </div>
                     </div>
                     <ChevronDown size={16} color={C.muted} style={{ transform: dOpen ? "rotate(180deg)" : "none", transition: "transform .25s", flexShrink: 0 }} />
@@ -2033,9 +2051,11 @@ export default function CareRoadApp() {
                           </div>
                         ))}
                       </div>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: C.warn, background: "#FBF1E3", borderRadius: 8, padding: "7px 10px", marginTop: 9, lineHeight: 1.5 }}>
-                        {d.detail.caution}
-                      </div>
+                      {d.detail.caution && (
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: C.warn, background: "#FBF1E3", borderRadius: 8, padding: "7px 10px", marginTop: 9, lineHeight: 1.5 }}>
+                          {d.detail.caution}
+                        </div>
+                      )}
                       <button
                         className="flex items-center justify-center gap-1.5"
                         style={{ width: "100%", height: 42, marginTop: 11, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 13, fontWeight: 800, color: C.primary, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
