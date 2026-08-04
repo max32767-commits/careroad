@@ -55,6 +55,31 @@ const GLASS = {
   WebkitBackdropFilter: "blur(20px) saturate(1.6)",
 };
 
+/* 반응형: 1024px 이상이면 데스크톱 레이아웃 (와이드 셸 + 상단 내비 + 멀티컬럼)
+   - SSR 첫 렌더는 모바일 기준 -> 마운트 후 매치 (하이드레이션 불일치 방지) */
+function useIsWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const fn = () => setWide(mq.matches);
+    fn();
+    /* 일부 임베디드 브라우저에서 mq change 이벤트가 유실됨 -> resize 병행 */
+    mq.addEventListener("change", fn);
+    window.addEventListener("resize", fn);
+    return () => { mq.removeEventListener("change", fn); window.removeEventListener("resize", fn); };
+  }, []);
+  return wide;
+}
+
+/* 하단 탭바(모바일) / 헤더 내비(데스크톱) 공용 탭 정의 */
+const NAV_TABS = [
+  { id: "home", label: "홈", Icon: Home },
+  { id: "plan", label: "추천", Icon: CalendarClock },
+  { id: "food", label: "맛집", Icon: UtensilsCrossed },
+  { id: "walk", label: "산책", Icon: Footprints },
+  { id: "drive", label: "드라이브", Icon: Car },
+];
+
 const DISEASES = [
   { id: "diabetes", label: "당뇨", emoji: "🩸", tag: "혈당" },
   { id: "hypertension", label: "고혈압", emoji: "❤️", tag: "나트륨" },
@@ -699,6 +724,7 @@ const SectionTitle = ({ emoji, children, sub }) => (
 
 /* ================= 메인 앱 ================= */
 export default function CareRoadApp() {
+  const wide = useIsWide();
   const [step, setStep] = useState("onboard");
   const [tab, setTab] = useState("home");
   const [profile, setProfile] = useState({
@@ -883,7 +909,7 @@ export default function CareRoadApp() {
   if (step === "onboard") {
     return (
       <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink, letterSpacing: "-0.01em" }}>
-        <div style={{ maxWidth: 420, margin: "0 auto", padding: "36px 20px 130px" }}>
+        <div style={{ maxWidth: wide ? 640 : 420, margin: "0 auto", padding: "36px 20px 130px" }}>
           <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", color: C.ink }}>
             CAREROAD<span style={{ color: C.primary }}>.</span>
           </div>
@@ -973,7 +999,7 @@ export default function CareRoadApp() {
 
           {/* 글래스 하단 CTA */}
           <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, ...GLASS, borderTop: "1px solid rgba(255,255,255,0.5)" }}>
-            <div style={{ maxWidth: 420, margin: "0 auto", padding: 14 }}>
+            <div style={{ maxWidth: wide ? 640 : 420, margin: "0 auto", padding: 14 }}>
               <button
                 onClick={() => { setStep("app"); setTab("home"); }}
                 style={{
@@ -994,7 +1020,7 @@ export default function CareRoadApp() {
   /* ---------- 메인 ---------- */
   return (
     <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink, letterSpacing: "-0.01em" }}>
-      <div style={{ maxWidth: 420, margin: "0 auto", paddingBottom: 100 }}>
+      <div style={{ maxWidth: wide ? 1160 : 420, margin: "0 auto", paddingBottom: wide ? 48 : 100 }}>
 
         {/* 글래스 헤더 */}
         <div style={{ position: "sticky", top: 0, zIndex: 10, ...GLASS, borderBottom: "1px solid rgba(255,255,255,0.5)" }}>
@@ -1011,6 +1037,30 @@ export default function CareRoadApp() {
                 <MapPin size={11} color={C.primary} /> {region.full} · 5km <ChevronDown size={11} color={C.muted} />
               </button>
             </div>
+            {/* 데스크톱: 탭 내비를 헤더로 이동 */}
+            {wide && (
+              <div className="flex items-center gap-1">
+                {NAV_TABS.map(({ id, label, Icon }) => {
+                  const on = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => setTab(id)}
+                      className="flex items-center gap-1.5"
+                      style={{
+                        fontFamily: FONT, fontSize: 13.5, fontWeight: 800,
+                        color: on ? C.primary : C.muted,
+                        background: on ? C.gradSoft : "transparent",
+                        border: "none", borderRadius: 999, padding: "9px 16px", cursor: "pointer",
+                        transition: "all .18s cubic-bezier(.22,1,.36,1)",
+                      }}
+                    >
+                      <Icon size={15} strokeWidth={on ? 2.4 : 2} /> {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setSos(true)}
@@ -1041,7 +1091,7 @@ export default function CareRoadApp() {
         {/* ---------- 홈 ---------- */}
         {tab === "home" && (
           <div style={{ padding: "18px 20px 0" }}>
-            <h2 style={{ fontSize: 25, fontWeight: 800, margin: "2px 2px 4px", lineHeight: 1.32, letterSpacing: "-0.03em" }}>
+            <h2 style={{ fontSize: wide ? 31 : 25, fontWeight: 800, margin: "2px 2px 4px", lineHeight: 1.32, letterSpacing: "-0.03em" }}>
               {profile.subject === "self"
                 ? <>{displayName}님, 오늘도<br />안심하고 떠나볼까요?</>
                 : <>{displayName}님, {SUBJECTS.find((s) => s.id === profile.subject)?.label}과<br />함께 안심 여행 떠나요</>}
@@ -1070,6 +1120,9 @@ export default function CareRoadApp() {
               </span>
             </div>
 
+            {/* 데스크톱: 좌(히어로·추천) / 우(안심 인프라) 2컬럼 */}
+            <div style={wide ? { display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 22, alignItems: "start" } : undefined}>
+            <div>
             {/* 히어로: 오늘의 안심 맛집 (그라디언트 카드) */}
             {topPick && (
             <div style={{
@@ -1174,9 +1227,11 @@ export default function CareRoadApp() {
               </div>
             </Card>
             )}
+            </div>
 
-            {/* 안심 인프라 */}
-            <div style={{ fontSize: 17, fontWeight: 800, margin: "24px 2px 10px", letterSpacing: "-0.02em" }}>내 주변 안심 인프라</div>
+            {/* 안심 인프라 - 데스크톱에선 우측 사이드 컬럼 */}
+            <div>
+            <div style={{ fontSize: 17, fontWeight: 800, margin: wide ? "2px 2px 10px" : "24px 2px 10px", letterSpacing: "-0.02em" }}>내 주변 안심 인프라</div>
             {!data.infra && (
               <Card style={{ textAlign: "center", padding: "26px 18px" }}>
                 <div style={{ fontSize: 13.5, fontWeight: 800 }}>지역 인프라 정보를 불러오는 중이에요</div>
@@ -1239,12 +1294,14 @@ export default function CareRoadApp() {
               </div>
             </Card>
             )}
+            </div>
+            </div>
           </div>
         )}
 
         {/* ---------- 맞춤 추천 (하루 일정) ---------- */}
         {tab === "plan" && (
-          <div style={{ padding: "18px 20px 0" }}>
+          <div style={{ padding: "18px 20px 0", maxWidth: wide ? 760 : undefined, margin: wide ? "0 auto" : undefined }}>
             <SectionTitle emoji="🗓️" sub="내 건강 프로필에 맞춰 하루 일정을 자동으로 구성했어요.">
               {displayName}님의 오늘 추천
             </SectionTitle>
@@ -1404,7 +1461,10 @@ export default function CareRoadApp() {
               </div>
             )}
 
-            <div className="flex flex-col gap-3">
+            <div
+              className={wide ? undefined : "flex flex-col gap-3"}
+              style={wide ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" } : undefined}
+            >
               {foodList.map((r, idx) => {
                 const open = openId === r.id;
                 const { score, conflict } = r.safety;
@@ -1666,7 +1726,10 @@ export default function CareRoadApp() {
                 {wx.emoji} 오늘은 {wx.label} - 야외 산책보다 실내 걷기를 권해요. 추천 탭에서 실내 대체 코스를 확인하세요.
               </div>
             )}
-            <div className="flex flex-col gap-3">
+            <div
+              className={wide ? undefined : "flex flex-col gap-3"}
+              style={wide ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" } : undefined}
+            >
               {(profile.mobility === "barrier" ? data.walks.filter((w) => w.barrierFree) : data.walks).map((w) => {
                 const wOpen = openWalk === w.id;
                 return (
@@ -1743,7 +1806,10 @@ export default function CareRoadApp() {
                 </div>
               </Card>
             )}
-            <div className="flex flex-col gap-3">
+            <div
+              className={wide ? undefined : "flex flex-col gap-3"}
+              style={wide ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" } : undefined}
+            >
               {data.drives.map((d) => {
                 const dOpen = openDrive === d.id;
                 return (
@@ -1857,12 +1923,12 @@ export default function CareRoadApp() {
           style={{
             position: "fixed", inset: 0, zIndex: 55, background: "rgba(25,31,40,0.5)",
             backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
-            display: "flex", alignItems: "flex-end", justifyContent: "center",
+            display: "flex", alignItems: wide ? "center" : "flex-end", justifyContent: "center",
           }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ width: "100%", maxWidth: 420, background: "#FFF", borderRadius: "28px 28px 0 0", padding: "22px 22px 30px", fontFamily: FONT, maxHeight: "80vh", overflowY: "auto" }}
+            style={{ width: "100%", maxWidth: wide ? 560 : 420, background: "#FFF", borderRadius: wide ? 24 : "28px 28px 0 0", padding: "22px 22px 30px", fontFamily: FONT, maxHeight: "80vh", overflowY: "auto" }}
           >
             {!sheetSido ? (
               <>
@@ -1981,14 +2047,15 @@ export default function CareRoadApp() {
           style={{
             position: "fixed", inset: 0, zIndex: 50, background: "rgba(25,31,40,0.55)",
             backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
-            display: "flex", alignItems: "flex-end", justifyContent: "center",
+            display: "flex", alignItems: wide ? "center" : "flex-end", justifyContent: "center",
           }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: "100%", maxWidth: 420, background: "#FFF",
-              borderRadius: "28px 28px 0 0", padding: "22px 22px 32px", fontFamily: FONT,
+              width: "100%", maxWidth: wide ? 520 : 420, background: "#FFF",
+              borderRadius: wide ? 24 : "28px 28px 0 0", padding: "22px 22px 32px", fontFamily: FONT,
+              maxHeight: "85vh", overflowY: "auto",
             }}
           >
             <div className="flex items-center justify-between" style={{ marginBottom: 6 }}>
@@ -2049,16 +2116,11 @@ export default function CareRoadApp() {
         </div>
       )}
 
-      {/* 글래스 하단 탭바 */}
+      {/* 글래스 하단 탭바 - 모바일 전용 (데스크톱은 헤더 내비) */}
+      {!wide && (
       <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, ...GLASS, borderTop: "1px solid rgba(255,255,255,0.5)" }}>
         <div className="flex" style={{ maxWidth: 420, margin: "0 auto", padding: "6px 8px 10px" }}>
-          {[
-            { id: "home", label: "홈", Icon: Home },
-            { id: "plan", label: "추천", Icon: CalendarClock },
-            { id: "food", label: "맛집", Icon: UtensilsCrossed },
-            { id: "walk", label: "산책", Icon: Footprints },
-            { id: "drive", label: "드라이브", Icon: Car },
-          ].map(({ id, label, Icon }) => {
+          {NAV_TABS.map(({ id, label, Icon }) => {
             const on = tab === id;
             return (
               <button
@@ -2081,6 +2143,7 @@ export default function CareRoadApp() {
           })}
         </div>
       </div>
+      )}
     </div>
   );
 }
