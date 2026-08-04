@@ -934,7 +934,7 @@ export default function CareRoadApp() {
             <input
               value={profile.name}
               onChange={(e) => set("name", e.target.value)}
-              placeholder="예: 레오"
+              placeholder="예: 홍길동"
               style={{
                 width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 15,
                 padding: "13px 15px", borderRadius: 14, border: "1.5px solid " + C.line,
