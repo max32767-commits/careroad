@@ -839,6 +839,69 @@ export default function CareRoadApp() {
       .catch(() => {});
   };
 
+  /* ---------- 이웃 공유 안심정보 (P3, Supabase) ----------
+     - Supabase 미설정이면 첫 응답에서 감지해 공유 UI 전체를 조용히 숨김
+     - 크라우드 정보는 점수에 즉시 반영하지 않고 표시만 (동일 정보 2건 이상 = 교차 확인) */
+  const [shareOn, setShareOn] = useState(true);
+  const [shareMap, setShareMap] = useState({});
+  const [shareModal, setShareModal] = useState(null);   /* 대상 식당 객체 */
+  const emptyShareForm = { kind: "menu", menuName: "", allergens: [], sodium: "보통", sugar: "보통", value: "" };
+  const [shareForm, setShareForm] = useState(emptyShareForm);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareDone, setShareDone] = useState(false);
+  const [shareErr, setShareErr] = useState(null);
+
+  /* 공유 데이터 키: 실데이터는 TourAPI contentId, 데모는 'demo-<id>' */
+  const shareId = (r) => (r.pending ? String(r.id) : "demo-" + r.id);
+
+  const loadShare = (r, force) => {
+    if (!shareOn) return;
+    const id = shareId(r);
+    if (!force && shareMap[id]) return;
+    fetch("/api/share/list?contentId=" + encodeURIComponent(id))
+      .then((res) => res.json())
+      .then((d) => {
+        if (!d) return;
+        if (!d.ok) { if (d.reason === "no-supabase") setShareOn(false); return; }
+        setShareMap((m) => ({ ...m, [id]: d }));
+      })
+      .catch(() => {});
+  };
+
+  /* 제보 모달 열기 - 모달 상태 전체 리셋 (재오픈 잔재 방지) */
+  const openShareModal = (r) => {
+    setShareForm(emptyShareForm);
+    setShareDone(false);
+    setShareErr(null);
+    setShareBusy(false);
+    setShareModal(r);
+  };
+
+  const submitShare = () => {
+    if (shareBusy || !shareModal) return;
+    const r = shareModal;
+    if (shareForm.kind === "menu" && !shareForm.menuName.trim()) { setShareErr("메뉴 이름을 입력해 주세요."); return; }
+    if (shareForm.kind === "feature" && !shareForm.value.trim()) { setShareErr("배려 포인트 내용을 입력해 주세요."); return; }
+    setShareBusy(true);
+    setShareErr(null);
+    fetch("/api/share/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contentId: shareId(r), placeName: r.name, region: region.full,
+        kind: shareForm.kind, menuName: shareForm.menuName, allergens: shareForm.allergens,
+        sodium: shareForm.sodium, sugar: shareForm.sugar, value: shareForm.value,
+      }),
+    })
+      .then((res) => res.json())
+      .then((d) => {
+        if (d && d.ok) { setShareDone(true); loadShare(r, true); }
+        else setShareErr("등록에 실패했어요. 잠시 후 다시 시도해 주세요.");
+      })
+      .catch(() => setShareErr("등록에 실패했어요. 잠시 후 다시 시도해 주세요."))
+      .finally(() => setShareBusy(false));
+  };
+
   /* 지역 시트: 시도 목록 로드 (최초 1회) */
   useEffect(() => {
     if (!regionSheet || sidoList.length) return;
@@ -1205,7 +1268,7 @@ export default function CareRoadApp() {
                 ))}
               </div>
               <button
-                onClick={() => { setTab("food"); setOpenId(topPick.id); loadDetail(topPick); }}
+                onClick={() => { setTab("food"); setOpenId(topPick.id); loadDetail(topPick); loadShare(topPick); }}
                 style={{
                   width: "100%", height: 46, marginTop: 14, borderRadius: 14, border: "none",
                   background: "rgba(255,255,255,0.95)", color: C.primary,
@@ -1523,7 +1586,7 @@ export default function CareRoadApp() {
                   tel: r.info.tel || (det && det.tel),
                 };
                 return (
-                  <Card key={r.id} onClick={() => { const next = open ? null : r.id; setOpenId(next); if (next) loadDetail(r); }}>
+                  <Card key={r.id} onClick={() => { const next = open ? null : r.id; setOpenId(next); if (next) { loadDetail(r); loadShare(r); } }}>
                     <div className="flex items-center gap-3">
                       {/* 랭킹 번호 */}
                       <div style={{
@@ -1699,6 +1762,55 @@ export default function CareRoadApp() {
                           )}
                         </div>
 
+                        {/* 이웃 공유 안심정보 (P3) - 크라우드 제보, 2건 이상 일치 시 교차 확인 배지 */}
+                        {shareOn && shareMap[shareId(r)] && shareMap[shareId(r)].total > 0 && (
+                          <div style={{ marginTop: 12 }}>
+                            <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>
+                              🤝 이웃이 공유한 안심정보 <span style={{ color: C.muted, fontWeight: 700 }}>{shareMap[shareId(r)].total}건</span>
+                            </div>
+                            <div className="flex flex-col gap-2">
+                              {shareMap[shareId(r)].menus.map((m) => {
+                                const hit = m.allergens.filter((a) => profile.allergens.includes(a));
+                                return (
+                                  <div key={m.name} style={{ background: hit.length ? C.dangerSoft : C.bg, borderRadius: 14, padding: "11px 13px" }}>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="flex items-center gap-1 flex-wrap" style={{ fontSize: 14, fontWeight: 700, color: hit.length ? C.danger : C.ink }}>
+                                        {hit.length > 0 && <AlertTriangle size={13} />}{m.name}
+                                        <span style={{
+                                          fontSize: 10, fontWeight: 800, borderRadius: 6, padding: "2px 6px", marginLeft: 4,
+                                          color: m.verified ? C.safe : C.warn, background: m.verified ? C.safeSoft : "#FBF1E3",
+                                        }}>
+                                          {m.verified ? "✓ 교차 확인 " + m.count + "건" : "제보 " + m.count + "건 · 확인 중"}
+                                        </span>
+                                      </span>
+                                      <span style={{ fontSize: 11, fontWeight: 700, color: sodiumTone(m.sodium), flexShrink: 0 }}>
+                                        나트륨 {m.sodium} · 당 {m.sugar}
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: 12, color: hit.length ? C.danger : C.muted, marginTop: 3 }}>
+                                      {m.allergens.length
+                                        ? "알러지: " + m.allergens.map((a) => (hit.includes(a) ? "⚠" + a : a)).join(", ")
+                                        : "알러지 유발물질 없음 (제보 기준)"}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            {shareMap[shareId(r)].features.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5" style={{ marginTop: 8 }}>
+                                {shareMap[shareId(r)].features.map((f) => (
+                                  <span key={f.value} style={{ fontSize: 12, fontWeight: 700, color: C.safe, background: C.safeSoft, borderRadius: 999, padding: "5px 11px" }}>
+                                    {f.value}{f.count >= 2 ? " ✓" + f.count : ""}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6 }}>
+                              이용자 공유 정보예요. 같은 정보가 2건 이상 모이면 교차 확인 표시가 붙고, 안심점수에는 검증 후 반영돼요.
+                            </div>
+                          </div>
+                        )}
+
                         {/* 4단계 정보 검증 체계 - "검증된 안심 식당" 근거 */}
                         <div style={{ marginTop: 12, background: C.bg, borderRadius: 14, padding: "11px 13px" }}>
                           <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>이 정보, 어떻게 검증됐나요?</div>
@@ -1715,6 +1827,21 @@ export default function CareRoadApp() {
                             <div>✓ 위생등급·인증 변동 - 공공데이터 정기 자동 갱신</div>
                           </div>
                         </div>
+
+                        {/* 안심정보 공유 (P3) - Supabase 미설정 시 숨김 */}
+                        {shareOn && (
+                          <button
+                            onClick={() => openShareModal(r)}
+                            className="flex items-center justify-center gap-1.5"
+                            style={{
+                              width: "100%", height: 46, marginTop: 14, borderRadius: 14,
+                              border: "1.5px dashed " + C.primary, background: "#FFFFFF",
+                              fontFamily: FONT, fontSize: 14, fontWeight: 800, color: C.primary, cursor: "pointer",
+                            }}
+                          >
+                            🤝 이웃에게 안심정보 공유하기
+                          </button>
+                        )}
 
                         {data.walks.find((w) => w.id === r.walkId) && (
                         <button
@@ -2151,6 +2278,140 @@ export default function CareRoadApp() {
               <div style={{ fontSize: 11, color: C.muted, textAlign: "center", marginTop: 10 }}>
                 가까운 응급실: {data.infra.er.name} ({data.infra.er.dist})
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 안심정보 공유 모달 (P3) */}
+      {shareModal && (
+        <div
+          onClick={() => setShareModal(null)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 70, background: "rgba(25,31,40,0.55)",
+            backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+            display: "flex", alignItems: wide ? "center" : "flex-end", justifyContent: "center",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%", maxWidth: wide ? 560 : 420, background: "#FFF",
+              borderRadius: wide ? 24 : "28px 28px 0 0", padding: "22px 22px 30px",
+              fontFamily: FONT, maxHeight: "85vh", overflowY: "auto",
+            }}
+          >
+            <div className="flex items-center justify-between" style={{ marginBottom: 4 }}>
+              <div style={{ fontSize: 18, fontWeight: 800 }}>🤝 안심정보 공유</div>
+              <button onClick={() => setShareModal(null)} style={{ background: C.bg, border: "none", borderRadius: 999, width: 32, height: 32, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={16} color={C.muted} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: C.muted, marginBottom: 14 }}>
+              <b style={{ color: C.ink }}>{shareModal.name}</b>에 대해 알고 있는 정보를 이웃과 나눠주세요.
+            </p>
+
+            {shareDone ? (
+              <div style={{ textAlign: "center", padding: "24px 0 8px" }}>
+                <div style={{ fontSize: 40 }}>💚</div>
+                <div style={{ fontSize: 16, fontWeight: 800, marginTop: 8 }}>공유해 주셔서 감사해요!</div>
+                <div style={{ fontSize: 12.5, color: C.muted, marginTop: 6, lineHeight: 1.6 }}>
+                  같은 정보가 2건 이상 모이면 교차 확인 표시가 붙고,<br />검증 후 안심점수에 반영돼요.
+                </div>
+                <button
+                  onClick={() => setShareModal(null)}
+                  style={{ width: "100%", height: 48, marginTop: 16, borderRadius: 14, border: "none", background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 14.5, fontWeight: 800, cursor: "pointer" }}
+                >
+                  확인
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="flex gap-2" style={{ marginBottom: 14 }}>
+                  <Chip active={shareForm.kind === "menu"} onClick={() => setShareForm((f) => ({ ...f, kind: "menu" }))}>🍽️ 메뉴 안심정보</Chip>
+                  <Chip active={shareForm.kind === "feature"} onClick={() => setShareForm((f) => ({ ...f, kind: "feature" }))}>💚 배려 포인트</Chip>
+                </div>
+
+                {shareForm.kind === "menu" ? (
+                  <>
+                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>메뉴 이름</div>
+                    <input
+                      value={shareForm.menuName}
+                      onChange={(e) => setShareForm((f) => ({ ...f, menuName: e.target.value }))}
+                      placeholder="예: 순두부백반"
+                      maxLength={40}
+                      style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14.5, padding: "12px 14px", borderRadius: 13, border: "1.5px solid " + C.line, outline: "none", background: C.bg, marginBottom: 14 }}
+                    />
+                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>이 메뉴에 들어가는 알러지 유발물질</div>
+                    <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 10 }}>아는 것만 선택해도 괜찮아요 (식약처 19종)</div>
+                    {ALLERGEN_GROUPS.map((g) => (
+                      <div key={g.group} style={{ marginBottom: 10 }}>
+                        <div className="flex flex-wrap gap-1.5">
+                          {g.items.map((a) => (
+                            <Chip
+                              key={a} danger
+                              active={shareForm.allergens.includes(a)}
+                              onClick={() => setShareForm((f) => ({ ...f, allergens: f.allergens.includes(a) ? f.allergens.filter((x) => x !== a) : [...f.allergens, a] }))}
+                            >
+                              {a}
+                            </Chip>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    <div className="flex gap-4" style={{ marginTop: 6, marginBottom: 4, flexWrap: "wrap" }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>나트륨(짠 정도)</div>
+                        <div className="flex gap-1.5">
+                          {["낮음", "보통", "높음"].map((l) => (
+                            <Chip key={l} active={shareForm.sodium === l} onClick={() => setShareForm((f) => ({ ...f, sodium: l }))}>{l}</Chip>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>당(단 정도)</div>
+                        <div className="flex gap-1.5">
+                          {["낮음", "보통", "높음"].map((l) => (
+                            <Chip key={l} active={shareForm.sugar === l} onClick={() => setShareForm((f) => ({ ...f, sugar: l }))}>{l}</Chip>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>배려 포인트</div>
+                    <input
+                      value={shareForm.value}
+                      onChange={(e) => setShareForm((f) => ({ ...f, value: e.target.value }))}
+                      placeholder="예: 저염 조리 요청 가능 / 휠체어 출입 편해요"
+                      maxLength={80}
+                      style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14.5, padding: "12px 14px", borderRadius: 13, border: "1.5px solid " + C.line, outline: "none", background: C.bg }}
+                    />
+                  </>
+                )}
+
+                {shareErr && (
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: C.danger, background: C.dangerSoft, borderRadius: 10, padding: "9px 12px", marginTop: 12 }}>
+                    {shareErr}
+                  </div>
+                )}
+
+                <button
+                  onClick={submitShare}
+                  disabled={shareBusy}
+                  style={{
+                    width: "100%", height: 50, marginTop: 16, borderRadius: 14, border: "none",
+                    background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 15, fontWeight: 800,
+                    cursor: "pointer", opacity: shareBusy ? 0.7 : 1,
+                  }}
+                >
+                  {shareBusy ? "등록 중..." : "익명으로 공유하기"}
+                </button>
+                <div style={{ fontSize: 10.5, color: C.muted, textAlign: "center", marginTop: 8, lineHeight: 1.5 }}>
+                  개인정보 없이 익명으로 저장돼요 · 같은 정보 2건 이상 = 교차 확인 배지
+                </div>
+              </>
             )}
           </div>
         </div>
