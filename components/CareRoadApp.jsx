@@ -1096,7 +1096,9 @@ export default function CareRoadApp() {
                 ? <>{displayName}님, 오늘도<br />안심하고 떠나볼까요?</>
                 : <>{displayName}님, {SUBJECTS.find((s) => s.id === profile.subject)?.label}과<br />함께 안심 여행 떠나요</>}
             </h2>
-            <div className="flex flex-wrap gap-1.5" style={{ margin: "10px 2px 18px" }}>
+            {/* 스토리 ①: 내 건강 정보 */}
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.primary, margin: "14px 2px 7px" }}>① 내 건강 프로필</div>
+            <div className="flex flex-wrap gap-1.5" style={{ margin: "0 2px 16px" }}>
               {profile.subject !== "self" && (
                 <span style={{ fontSize: 12, fontWeight: 700, color: C.primary, background: C.gradSoft, borderRadius: 999, padding: "5px 11px" }}>
                   👪 {SUBJECTS.find((s) => s.id === profile.subject)?.label} 프로필 · 보호자 모드
@@ -1120,7 +1122,45 @@ export default function CareRoadApp() {
               </span>
             </div>
 
-            {/* 데스크톱: 좌(히어로·추천) / 우(안심 인프라) 2컬럼 */}
+            {/* 스토리 ②: 어디로 떠날까 - 지역 선택을 홈 전면에 노출 */}
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.primary, margin: "0 2px 7px" }}>② 어디로 떠날까요?</div>
+            <Card style={{ marginBottom: 18 }}>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3" style={{ minWidth: 0 }}>
+                  <Squircle emoji="📍" bg={C.gradSoft} />
+                  <div>
+                    <div style={{ fontSize: 16.5, fontWeight: 800 }}>{region.full}</div>
+                    <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>
+                      {region.demo ? "데모 데이터 지역 · 전 기능 체험" : "TourAPI 실데이터 지역"}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {DEMO_REGIONS.map((r) => (
+                    <Chip
+                      key={r.name}
+                      active={region.demo && region.name === r.name}
+                      onClick={() => { setRegion(r); setOpenId(null); setCatFilter("전체"); }}
+                    >
+                      {r.name}
+                    </Chip>
+                  ))}
+                  <button
+                    onClick={() => setRegionSheet(true)}
+                    style={{
+                      fontFamily: FONT, fontSize: 13.5, fontWeight: 800, padding: "9px 15px",
+                      borderRadius: 999, border: "none", cursor: "pointer", whiteSpace: "nowrap",
+                      background: C.grad, color: "#FFF", boxShadow: "0 4px 12px rgba(10,92,70,0.25)",
+                    }}
+                  >
+                    전국에서 찾기
+                  </button>
+                </div>
+              </div>
+            </Card>
+
+            {/* 스토리 ③: 어떻게 즐길까 - 데스크톱: 좌(히어로·추천) / 우(안심 인프라) 2컬럼 */}
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: C.primary, margin: "0 2px 7px" }}>③ 오늘은 이렇게 즐겨보세요</div>
             <div style={wide ? { display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 22, alignItems: "start" } : undefined}>
             <div>
             {/* 히어로: 오늘의 안심 맛집 (그라디언트 카드) */}
@@ -1229,17 +1269,18 @@ export default function CareRoadApp() {
             )}
             </div>
 
-            {/* 안심 인프라 - 데스크톱에선 우측 사이드 컬럼 */}
-            <div>
-            <div style={{ fontSize: 17, fontWeight: 800, margin: wide ? "2px 2px 10px" : "24px 2px 10px", letterSpacing: "-0.02em" }}>내 주변 안심 인프라</div>
+            {/* 안심 인프라 - 데스크톱에선 우측 사이드 컬럼 (제목을 카드 안에 넣어 히어로와 상단 정렬) */}
+            <div style={{ marginTop: wide ? 0 : 24 }}>
             {!data.infra && (
               <Card style={{ textAlign: "center", padding: "26px 18px" }}>
-                <div style={{ fontSize: 13.5, fontWeight: 800 }}>지역 인프라 정보를 불러오는 중이에요</div>
+                <div style={{ fontSize: 15.5, fontWeight: 800, letterSpacing: "-0.02em" }}>내 주변 안심 인프라</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: C.ink, marginTop: 10 }}>지역 인프라 정보를 불러오는 중이에요</div>
                 <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>심평원 병원·약국 / E-Gen 응급의료 연동</div>
               </Card>
             )}
             {data.infra && (
             <Card>
+              <div style={{ fontSize: 15.5, fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 8 }}>내 주변 안심 인프라</div>
               {data.infra.error && (
                 <div style={{ fontSize: 12.5, color: C.muted, padding: "6px 0", lineHeight: 1.6 }}>
                   이 지역 인프라 정보를 불러오지 못했어요.<br />잠시 후 다시 시도해 주세요.
