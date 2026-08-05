@@ -1710,18 +1710,27 @@ export default function CareRoadApp() {
                       </div>
                     )}
 
-                    {/* 알러지 상태 바 - 안심정보 미등록 식당은 대기 상태로 정직하게 표시 */}
-                    <div className="flex items-center gap-1.5" style={{
+                    {/* 알러지 상태 바 - 어떤 메뉴에 어떤 성분이 있는지까지 안내 */}
+                    <div style={{
                       marginTop: 10, fontSize: 12.5, fontWeight: 700, borderRadius: 12, padding: "9px 12px",
                       color: r.pending ? C.warn : conflict.length ? C.danger : C.safe,
                       background: r.pending ? "#FEF5E7" : conflict.length ? C.dangerSoft : C.safeSoft,
                     }}>
-                      {r.pending
-                        ? <><Info size={14} /> 안심정보 등록 대기 - 알러지 정보 미확인</>
-                        : conflict.length
-                        ? <><AlertTriangle size={14} /> 내 알러지 성분 포함 메뉴 {conflict.length}개</>
-                        : <><ShieldCheck size={14} /> 전 메뉴 내 알러지 무관</>}
-                      <ChevronDown size={14} style={{ marginLeft: "auto", transform: open ? "rotate(180deg)" : "none", transition: "transform .25s" }} />
+                      <div className="flex items-center gap-1.5">
+                        {r.pending
+                          ? <><Info size={14} /> 안심정보 등록 대기 - 알러지 정보 미확인</>
+                          : conflict.length
+                          ? <><AlertTriangle size={14} /> 내 알러지 성분 포함 메뉴 {conflict.length}개</>
+                          : <><ShieldCheck size={14} /> 전 메뉴 내 알러지 무관</>}
+                        <ChevronDown size={14} style={{ marginLeft: "auto", flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform .25s" }} />
+                      </div>
+                      {conflict.length > 0 && (
+                        <div style={{ fontSize: 11.5, fontWeight: 600, marginTop: 4, lineHeight: 1.55 }}>
+                          {conflict.map((m) =>
+                            m.name + " (" + m.allergens.filter((a) => profile.allergens.includes(a)).join(" · ") + ")"
+                          ).join(", ")}
+                        </div>
+                      )}
                     </div>
 
                     {/* 펼침 상세 */}
