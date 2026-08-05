@@ -27,7 +27,8 @@ async function loadDurunubi(key) {
     const url =
       `https://apis.data.go.kr/B551011/Durunubi/courseList` +
       `?serviceKey=${key}&numOfRows=1000&pageNo=${page}&MobileOS=ETC&MobileApp=CareRoad&_type=json`;
-    const res = await fetch(url, { cache: "no-store" });
+    /* Next 데이터 캐시 6시간 - 서버 인스턴스가 바뀌어도 원본 API 재호출 없이 즉시 응답 */
+    const res = await fetch(url, { next: { revalidate: 21600 } });
     const json = await res.json().catch(() => null);
     let items = json?.response?.body?.items?.item || [];
     if (!Array.isArray(items)) items = [items];

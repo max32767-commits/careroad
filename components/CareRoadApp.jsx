@@ -828,21 +828,18 @@ export default function CareRoadApp() {
     return () => { alive = false; };
   }, [region]);
 
-  /* 실데이터 지역: TourAPI 식당(39) + 실내 문화시설(14) + 안심 인프라 로드 */
+  /* 실데이터 지역: TourAPI 식당(39) + 실내 문화시설(14) + 안심 인프라 + 산책·드라이브 로드
+     - 전체 완료를 기다리지 않고 도착하는 순서대로 병합 표시 (식당이 오면 즉시 로딩 해제)
+       -> 가장 느린 API(두루누비·연관관광지)가 첫 화면을 막지 않음 */
   useEffect(() => {
     if (region.demo) return;
     let alive = true;
-    setLiveData((p) => ({ ...p, restaurants: [], indoor: [], infra: null, walks: [], drives: [], loading: true }));
+    setLiveData({ restaurants: [], indoor: [], infra: null, walks: [], drives: [], loading: true });
     const base = "/api/tour/list?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "");
-    Promise.all([
-      fetch(base + "&contentTypeId=39&numOfRows=20").then((r) => r.json()).catch(() => null),
-      fetch(base + "&contentTypeId=14&numOfRows=8").then((r) => r.json()).catch(() => null),
-      fetch("/api/infra?lat=" + region.lat + "&lon=" + region.lon).then((r) => r.json()).catch(() => null),
-      fetch("/api/tour/walks?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "") +
-        "&sigungu=" + encodeURIComponent(region.name) + "&sido=" + encodeURIComponent(region.sido || ""))
-        .then((r) => r.json()).catch(() => null),
-      fetch("/api/tour/drives?lat=" + region.lat + "&lon=" + region.lon).then((r) => r.json()).catch(() => null),
-    ]).then(([food, culture, infraRes, walksRes, drivesRes]) => {
+    const j = (u) => fetch(u).then((r) => r.json()).catch(() => null);
+
+    /* 1) 식당 (핵심) - 도착 즉시 표시 */
+    j(base + "&contentTypeId=39&numOfRows=20").then((food) => {
       if (!alive) return;
       const restaurants = (food && food.ok ? food.list : []).map((it) => ({
         id: it.contentId, pending: true, verified: "crowd",
@@ -852,18 +849,39 @@ export default function CareRoadApp() {
         certs: [], features: [], menus: [], walkId: null,
         info: { addr: it.addr, tel: it.tel, hours: null, closed: null, price: null },
       }));
+      setLiveData((p) => ({ ...p, restaurants, loading: false }));
+    });
+
+    /* 2) 실내 문화시설 */
+    j(base + "&contentTypeId=14&numOfRows=8").then((culture) => {
+      if (!alive) return;
       const indoor = (culture && culture.ok ? culture.list : []).slice(0, 5).map((it) => ({
         name: it.name, emoji: "🏛️", sub: "실내 문화시설 · 우천 대체 코스",
       }));
-      /* 인프라: 실패 시 error 플래그 -> UI에서 안내 문구 (타지역 데모 데이터로 속이지 않음) */
+      setLiveData((p) => ({ ...p, indoor }));
+    });
+
+    /* 3) 안심 인프라 - 실패 시 error 플래그 (타지역 데모 데이터로 속이지 않음) */
+    j("/api/infra?lat=" + region.lat + "&lon=" + region.lon).then((infraRes) => {
+      if (!alive) return;
       const infra = infraRes && infraRes.ok
         ? { ...infraRes.infra }
         : { pharmacies: [], er: null, dialysis: null, toilets: null, error: true };
-      /* 산책(두루누비+무장애) / 드라이브(연관관광지) - 실패 시 빈 배열 -> '준비 중' 유지 */
-      const walks = walksRes && walksRes.ok ? walksRes.walks : [];
-      const drives = drivesRes && drivesRes.ok ? drivesRes.drives : [];
-      setLiveData((p) => ({ ...p, restaurants, indoor, infra, walks, drives, loading: false }));
+      setLiveData((p) => ({ ...p, infra }));
     });
+
+    /* 4) 산책 / 5) 드라이브 - 실패 시 빈 배열 -> '준비 중' 유지 */
+    j("/api/tour/walks?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "") +
+      "&sigungu=" + encodeURIComponent(region.name) + "&sido=" + encodeURIComponent(region.sido || "")
+    ).then((walksRes) => {
+      if (!alive) return;
+      setLiveData((p) => ({ ...p, walks: walksRes && walksRes.ok ? walksRes.walks : [] }));
+    });
+    j("/api/tour/drives?lat=" + region.lat + "&lon=" + region.lon).then((drivesRes) => {
+      if (!alive) return;
+      setLiveData((p) => ({ ...p, drives: drivesRes && drivesRes.ok ? drivesRes.drives : [] }));
+    });
+
     return () => { alive = false; };
   }, [region]);
 
@@ -964,24 +982,25 @@ export default function CareRoadApp() {
   };
 
   /* 시군구 확정 -> 실데이터 지역으로 전환
-     좌표: 시도 대표값으로 즉시 전환 후, 카카오 지오코딩 성공 시 시군구 중심으로 정밀화 */
-  const selectSigungu = (sg) => {
+     지오코딩(보통 0.2~0.3초)을 먼저 끝내고 region을 한 번만 변경
+     -> 좌표 정밀화로 인한 전체 API 이중 호출 제거 (지역 변경 체감속도 개선) */
+  const selectSigungu = async (sg) => {
     const sido = SIDO_INFO[sheetSido.code] || {};
     const full = sheetSido.name + " " + sg.name;
+    setRegionSheet(false); setSheetSido(null); setSigunguList([]);
+    setOpenId(null); setCatFilter("전체");
+    let lat = sido.lat, lon = sido.lon;
+    try {
+      /* 1.2초 제한 - 지오코딩이 늦으면 시도 대표좌표로 바로 진행 */
+      const opts = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(1200) } : {};
+      const d = await fetch("/api/local/geocode?query=" + encodeURIComponent(full), opts).then((r) => r.json());
+      if (d && d.ok) { lat = d.lat; lon = d.lon; }
+    } catch (_) {}
     setRegion({
       name: sg.name, full, demo: false,
       areaCode: sheetSido.code, sigunguCode: sg.code,
-      lat: sido.lat, lon: sido.lon, sido: sido.air || sheetSido.name,
+      lat, lon, sido: sido.air || sheetSido.name,
     });
-    setRegionSheet(false); setSheetSido(null); setSigunguList([]);
-    setOpenId(null); setCatFilter("전체");
-    fetch("/api/local/geocode?query=" + encodeURIComponent(full))
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d || !d.ok) return; /* 키 없음·실패 -> 시도 대표좌표 유지 */
-        setRegion((prev) => (prev.full === full ? { ...prev, lat: d.lat, lon: d.lon } : prev));
-      })
-      .catch(() => {});
   };
 
   const closeSheet = () => { setRegionSheet(false); setSheetSido(null); setSigunguList([]); };
