@@ -9,35 +9,24 @@
      CareRoad Redesign Mockup - design.md v2.0 기준
      Calm · Modern · Medical · Travel · Premium · Minimal
      ========================================================== */
+  /* 케어 앱 특성상 밝고 따뜻한 라이트 톤 고정 (OS 다크모드에도 항상 밝게) */
   :root{
+    color-scheme: light;
     --primary:#1F8A70;
     --primary-hover:#17715C;
-    --primary-10:rgba(31,138,112,.10);
-    --secondary:#F5F7F6;
-    --bg:#FAFAFA;
+    --primary-10:rgba(31,138,112,.09);
+    --secondary:#F0F7F4;
+    --bg:#FBFCFA;
     --card:#FFFFFF;
-    --ink:#111827;
+    --ink:#1F2937;
     --muted:#6B7280;
     --border:#E5E7EB;
-    --card-border:#F2F2F2;
+    --card-border:#F0F2F0;
     --success:#16A34A;
     --warning:#F59E0B;
     --danger:#EF4444;
-    --shadow:0 4px 20px rgba(0,0,0,.04);
+    --shadow:0 4px 20px rgba(31,138,112,.05);
     --r-card:24px; --r-btn:18px; --r-input:16px;
-  }
-  @media (prefers-color-scheme: dark){
-    :root{
-      --secondary:#1A211E;
-      --bg:#0F1412;
-      --card:#161C19;
-      --ink:#F3F4F6;
-      --muted:#9CA3AF;
-      --border:#2A322E;
-      --card-border:#222927;
-      --primary-10:rgba(31,138,112,.18);
-      --shadow:0 4px 20px rgba(0,0,0,.25);
-    }
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html{-webkit-text-size-adjust:100%}
@@ -70,7 +59,7 @@
     display:flex;align-items:center;gap:6px;transition:transform .2s;
   }
   .sos:active{transform:scale(.97)}
-  .avatar{width:40px;height:40px;border-radius:999px;background:linear-gradient(135deg,#1F8A70,#5BB89E);
+  .avatar{width:40px;height:40px;border-radius:999px;background:linear-gradient(135deg,#4FBF9F,#8AD4BC);
     display:flex;align-items:center;justify-content:center;color:#fff}
 
   /* ---------- Shell : width 92%, max 460 ---------- */
@@ -152,11 +141,11 @@
   .reco-photo{
     position:relative;height:190px;
     background:
-      radial-gradient(90px 60px at 78% 28%, rgba(255,255,255,.25), transparent 60%),
-      linear-gradient(150deg,#2AA184 0%,#15604E 100%);
+      radial-gradient(110px 70px at 78% 24%, rgba(255,255,255,.4), transparent 60%),
+      linear-gradient(150deg,#5BC9A8 0%,#1F8A70 100%);
   }
   .reco-photo::after{content:"";position:absolute;inset:0;
-    background:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.38))}
+    background:linear-gradient(180deg,transparent 46%,rgba(15,60,48,.34))}
   .reco-photo .ph-ic{position:absolute;left:24px;bottom:52px;color:rgba(255,255,255,.5)}
   .reco-label{position:absolute;left:24px;top:20px;z-index:2;display:inline-flex;align-items:center;gap:7px;
     color:#fff;font-size:12.5px;font-weight:700;background:rgba(255,255,255,.18);
@@ -183,8 +172,8 @@
     width:84px;height:84px;border-radius:20px;flex-shrink:0;position:relative;overflow:hidden;
     display:flex;align-items:center;justify-content:center;color:#fff;
   }
-  .place-thumb.walk{background:linear-gradient(145deg,#34A88B,#1C7A62)}
-  .place-thumb.drive{background:linear-gradient(145deg,#4A9AD4,#2C6FA8)}
+  .place-thumb.walk{background:linear-gradient(145deg,#5BC9A8,#2A9B7E)}
+  .place-thumb.drive{background:linear-gradient(145deg,#7CBCEA,#4A94CC)}
   .place-info{flex:1;min-width:0}
   .place-info b{font-size:16px;font-weight:700;letter-spacing:-.01em}
   .place-meta{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted);margin:5px 0 9px}
@@ -276,7 +265,11 @@
   <!-- Hero -->
   <section class="hero fade">
     <div class="hero-art">
-      <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/><path d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"/></svg>
+      <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="17.5" cy="6" r="2.6" fill="#FBC258" stroke="none" opacity=".9"/>
+        <path d="m8 5 4 8 3-3 5 13H2L8 5z" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M4.14 16.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19" stroke="currentColor" stroke-width="1.6"/>
+      </svg>
     </div>
     <div class="hero-badge">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
@@ -476,7 +469,7 @@
     </div>
   </section>
 
-  <p class="note">CareRoad 리디자인 목업 v2 · design.md 기준<br>Soft Green #1F8A70 · Pretendard · 24px Radius · 다크모드 자동 대응</p>
+  <p class="note">CareRoad 리디자인 목업 v2.1 · design.md 기준<br>Soft Green #1F8A70 · Pretendard · 24px Radius · 밝은 라이트 톤 고정</p>
 </main>
 
 <!-- Floating Bottom Nav -->
