@@ -1,9 +1,9 @@
 import { svcKey } from "@/lib/apiKey";
 
-/* 산책 코스 프록시: 두루누비(걷기길) + 무장애 여행정보(접근성 지점)
-   - 두루누비 courseList는 지역 파라미터가 없어 전체 목록을 받아 시군구명으로 필터
-     (전체 목록은 모듈 캐시 6시간 보관 - 매 요청 재다운로드 방지)
-   - 무장애 지점은 KorWithService2 areaBasedList2(관광지 12) 사용 */
+/* 산책 코스 프록시: 두루누비(걷기길) + 자연 명소 + 무장애 여행정보
+   - 두루누비 courseList는 전국 대표 트레일 152개뿐 (내륙 시군구 커버리지 낮음)
+     -> 시군구 코스가 없으면 TourAPI 자연 관광지(A01)를 '가벼운 산책 명소'로 보충
+   - 무장애 지점은 KorWithService2 (시군구 -> 시도 폴백, 지역명 표기) */
 export const dynamic = "force-dynamic";
 
 const strip = (s) => (s ? String(s).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() : "");
@@ -49,17 +49,31 @@ export async function GET(request) {
   const sido = shortName(searchParams.get("sido"));
 
   const walks = [];
+  let sidoFallback = false; /* 두루누비: 시군구 코스 없음 -> 같은 시도 코스 (지역명 표기) */
+
+  /* 공통: TourAPI areaBasedList2 (자연 명소 A01 / 무장애) 조회 헬퍼 */
+  const fetchArea = async (service, withSigungu, n, extraQs) => {
+    const url =
+      `https://apis.data.go.kr/B551011/${service}/areaBasedList2` +
+      `?serviceKey=${key}&numOfRows=${n}&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
+      `&arrange=O&contentTypeId=12&areaCode=${areaCode}` +
+      (withSigungu && sigunguCode ? `&sigunguCode=${sigunguCode}` : "") +
+      (extraQs || "");
+    const res = await fetch(url, { next: { revalidate: 21600 } });
+    const json = await res.json().catch(() => null);
+    let items = json?.response?.body?.items?.item || [];
+    if (!Array.isArray(items)) items = [items];
+    return items.filter((x) => x && x.title);
+  };
 
   /* 1) 두루누비 걷기길 - 시군구명 매칭 (없으면 시도 매칭) */
   try {
     const all = await loadDurunubi(key);
     const walking = all.filter((it) => !it.brdDiv || it.brdDiv === "DNWW");
     let hit = sigungu ? walking.filter((it) => String(it.sigun || "").includes(sigungu)) : [];
-    let sidoFallback = false; /* 시군구 내 코스 없음 -> 같은 시도 코스 (지역명 표기) */
     if (!hit.length && sido) { hit = walking.filter((it) => String(it.sigun || "").includes(sido)); sidoFallback = true; }
-    /* 난이도 낮은(쉬운) 코스 우선, 최대 6개 */
     hit.sort((a, b) => (Number(a.crsLevel) || 9) - (Number(b.crsLevel) || 9) || (parseFloat(a.crsDstnc) || 99) - (parseFloat(b.crsDstnc) || 99));
-    for (const it of hit.slice(0, 6)) {
+    for (const it of hit.slice(0, sidoFallback ? 4 : 6)) {
       const level = Number(it.crsLevel) || 0;
       walks.push({
         id: "du-" + (it.crsIdx || it.crsKorNm),
@@ -82,25 +96,44 @@ export async function GET(request) {
     }
   } catch (_) {}
 
-  /* 2) 무장애 여행정보 - 접근성 확인 지점 (휠체어·지팡이 프로필 대응) */
+  /* 2) 시군구 자체 두루누비 코스가 없으면 - 지역 자연 명소(A01)를 산책지로 우선 보충 */
+  if ((!walks.length || sidoFallback) && sigunguCode) {
+    try {
+      const items = await fetchArea("KorService2", true, 4, "&cat1=A01");
+      const natureWalks = items.map((it) => ({
+        id: "nt-" + it.contentid,
+        name: it.title,
+        emoji: "🌳",
+        len: null, time: null, slope: null,
+        barrierFree: false,
+        note: "이 지역 자연 명소 - 가볍게 걷기 좋은 곳이에요",
+        src: "tour",
+        detail: {
+          lat: Number(it.mapy) || null,
+          lng: Number(it.mapx) || null,
+          start: [it.addr1, it.addr2].filter(Boolean).join(" ") || null,
+          points: [],
+          tip: "방문 전 개방시간·경사 여부를 확인하세요",
+        },
+      }));
+      walks.unshift(...natureWalks); /* 로컬 명소를 먼저 보여줌 */
+    } catch (_) {}
+  }
+
+  /* 3) 무장애 여행정보 - 접근성 확인 지점 (시군구 -> 시도 폴백, 지역명 표기) */
   try {
-    const url =
-      `https://apis.data.go.kr/B551011/KorWithService2/areaBasedList2` +
-      `?serviceKey=${key}&numOfRows=4&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
-      `&arrange=O&contentTypeId=12&areaCode=${areaCode}` +
-      (sigunguCode ? `&sigunguCode=${sigunguCode}` : "");
-    const res = await fetch(url, { next: { revalidate: 21600 } });
-    const json = await res.json().catch(() => null);
-    let items = json?.response?.body?.items?.item || [];
-    if (!Array.isArray(items)) items = [items];
-    for (const it of items.filter((x) => x && x.title)) {
+    let bfItems = await fetchArea("KorWithService2", true, 4);
+    let bfFallback = false;
+    if (!bfItems.length && sigunguCode) { bfItems = await fetchArea("KorWithService2", false, 4); bfFallback = true; }
+    for (const it of bfItems) {
+      const regionLabel = bfFallback && it.addr1 ? "[" + it.addr1.split(" ").slice(0, 2).join(" ") + "] " : "";
       walks.push({
         id: "bf-" + it.contentid,
         name: it.title,
         emoji: "🌿",
         len: null, time: null, slope: null,
         barrierFree: true,
-        note: "무장애 여행정보 등록 지점 - 접근성 시설 정보 확인됨",
+        note: regionLabel + "무장애 여행정보 등록 지점 - 접근성 시설 정보 확인됨",
         src: "barrier",
         detail: {
           lat: Number(it.mapy) || null,
@@ -112,6 +145,31 @@ export async function GET(request) {
       });
     }
   } catch (_) {}
+
+  /* 4) 최종 폴백: 그래도 없으면 시도 단위 자연 명소 */
+  if (!walks.length) {
+    try {
+      const items = await fetchArea("KorService2", false, 6, "&cat1=A01");
+      for (const it of items) {
+        walks.push({
+          id: "nt-" + it.contentid,
+          name: it.title,
+          emoji: "🌳",
+          len: null, time: null, slope: null,
+          barrierFree: false,
+          note: (it.addr1 ? "[" + it.addr1.split(" ").slice(0, 2).join(" ") + "] " : "") + "자연 명소 - 가볍게 걷기 좋은 곳이에요",
+          src: "tour",
+          detail: {
+            lat: Number(it.mapy) || null,
+            lng: Number(it.mapx) || null,
+            start: [it.addr1, it.addr2].filter(Boolean).join(" ") || null,
+            points: [],
+            tip: "방문 전 개방시간·경사 여부를 확인하세요",
+          },
+        });
+      }
+    } catch (_) {}
+  }
 
   if (!walks.length) return Response.json({ ok: false, reason: "empty" });
   return Response.json({ ok: true, count: walks.length, walks });
