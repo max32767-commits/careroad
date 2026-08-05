@@ -9,7 +9,8 @@ import {
   UtensilsCrossed, Footprints, Car, Star, Sparkles,
   AlertTriangle, ShieldCheck, ChevronRight, ChevronDown, Clock,
   Database, Info, CheckCircle2, Home, MapPin, User,
-  Siren, CalendarClock, Wind, X, Phone, Navigation
+  Siren, CalendarClock, Wind, X, Phone, Navigation,
+  Pill, Cross, Stethoscope
 } from "lucide-react";
 
 /* =============================================
@@ -28,31 +29,36 @@ import {
    카카오 로컬, 식약처, 기상청, 표준데이터(인증)
    ============================================= */
 
-/* Quiet Confidence 팔레트 - 신호등 의미론 (그린=안심이 유일한 브랜드 컬러) */
+/* design.md v2.1 팔레트 - Soft Green 중심, 밝은 라이트 톤 고정
+   (Calm · Modern · Medical · Travel · Premium · Minimal) */
 const C = {
-  primary: "#0E8A6D",
-  mint: "#0E8A6D",
-  grad: "linear-gradient(150deg, #128F6E 0%, #0A5C46 100%)",
-  gradSoft: "rgba(14,138,109,0.09)",
-  bg: "#F6F7F5",
+  primary: "#1F8A70",
+  primaryHover: "#17715C",
+  mint: "#1F8A70",
+  grad: "linear-gradient(150deg, #5BC9A8 0%, #1F8A70 100%)",
+  gradSoft: "rgba(31,138,112,0.09)",
+  secondary: "#F0F7F4",
+  bg: "#FBFCFA",
   card: "#FFFFFF",
-  ink: "#171B21",
-  muted: "#79828D",
-  line: "#EBEEEA",
-  danger: "#E5484D",
-  dangerSoft: "#FCEEEE",
-  safe: "#0E8A6D",
-  safeSoft: "#EAF5F0",
-  warn: "#D97E00",
+  ink: "#1F2937",
+  muted: "#6B7280",
+  line: "#E5E7EB",
+  cardLine: "#F0F2F0",
+  danger: "#EF4444",
+  dangerSoft: "#FEF1F1",
+  safe: "#1F8A70",
+  safeSoft: "#F0F7F4",
+  warn: "#F59E0B",
+  shadow: "0 4px 20px rgba(31,138,112,0.05)",
 };
 
 const FONT = "'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
 
-/* 리퀴드 글래스 공통 스타일 */
+/* 글래스 공통 스타일 (헤더·플로팅 내비) */
 const GLASS = {
-  background: "rgba(255,255,255,0.72)",
-  backdropFilter: "blur(20px) saturate(1.6)",
-  WebkitBackdropFilter: "blur(20px) saturate(1.6)",
+  background: "rgba(255,255,255,0.86)",
+  backdropFilter: "blur(20px) saturate(1.4)",
+  WebkitBackdropFilter: "blur(20px) saturate(1.4)",
 };
 
 /* 반응형: 1024px 이상이면 데스크톱 레이아웃 (와이드 셸 + 상단 내비 + 멀티컬럼)
@@ -160,13 +166,13 @@ function visitStatus(r, regionName) {
   const m = hours.match(/(\d{2}):(\d{2})~(\d{2}):(\d{2})/);
   if (m) {
     const open = parseInt(m[1], 10), close = parseInt(m[3], 10);
-    if (h < open || h >= close) return { dot: "⚫", t: "지금 영업시간 아님", color: "#79828D" };
+    if (h < open || h >= close) return { dot: "⚫", t: "지금 영업시간 아님", color: "#6B7280" };
   }
   const bm = hours.match(/브레이크 (\d{1,2})~(\d{1,2})시/);
   if (bm && h >= parseInt(bm[1], 10) && h < parseInt(bm[2], 10))
-    return { dot: "🔴", t: "브레이크타임", color: "#E5484D" };
-  if (cong.high.includes(h)) return { dot: "🟡", t: "붐빌 시간 - 피크 회피 추천", color: "#D97E00" };
-  return { dot: "🟢", t: "지금 한산할 시간", color: "#0E8A6D" };
+    return { dot: "🔴", t: "브레이크타임", color: "#EF4444" };
+  if (cong.high.includes(h)) return { dot: "🟡", t: "붐빌 시간 - 피크 회피 추천", color: "#F59E0B" };
+  return { dot: "🟢", t: "지금 한산할 시간", color: "#1F8A70" };
 }
 
 /* ---------- 목업 데이터 ---------- */
@@ -308,9 +314,9 @@ const INDOOR = [
 ];
 
 const TONE = {
-  safe: { fg: "#0E8A6D", bg: "#EAF5F0" },
-  danger: { fg: "#E5484D", bg: "#FCEEEE" },
-  warn: { fg: "#D97E00", bg: "#FBF1E3" },
+  safe: { fg: "#1F8A70", bg: "#F0F7F4" },
+  danger: { fg: "#EF4444", bg: "#FEF1F1" },
+  warn: { fg: "#F59E0B", bg: "#FEF5E7" },
   primary: { fg: "#2E6FD8", bg: "#EDF3FC" }, /* 비 예보 전용 블루 */
 };
 
@@ -358,9 +364,9 @@ function makeForecast() {
 
 /* 예보 단계별 신뢰도 표시 */
 const TIER_INFO = {
-  short: { name: "단기예보", conf: "신뢰도 높음", fg: "#0E8A6D", bg: "#EAF5F0" },
-  mid: { name: "중기예보", conf: "신뢰도 보통 · 출발 3일 전 자동 재확인", fg: "#D97E00", bg: "#FBF1E3" },
-  avg: { name: "평년 기후 기반", conf: "잠정 일정 · 예보 확정 시 자동 갱신", fg: "#79828D", bg: "#F1F2F0" },
+  short: { name: "단기예보", conf: "신뢰도 높음", fg: "#1F8A70", bg: "#F0F7F4" },
+  mid: { name: "중기예보", conf: "신뢰도 보통 · 출발 3일 전 자동 재확인", fg: "#F59E0B", bg: "#FEF5E7" },
+  avg: { name: "평년 기후 기반", conf: "잠정 일정 · 예보 확정 시 자동 갱신", fg: "#6B7280", bg: "#F1F2F0" },
 };
 
 /* 여행 뽑기 조합 이름 */
@@ -633,11 +639,30 @@ const Squircle = ({ emoji, size = 44, bg = C.bg }) => (
   </div>
 );
 
+/* Lucide 아이콘 박스 (design.md: 이모지 대신 아이콘 카드) */
+const IconBox = ({ Icon, tone = "g", size = 38 }) => {
+  const tones = {
+    g: { bg: C.gradSoft, fg: C.primary },
+    r: { bg: C.dangerSoft, fg: C.danger },
+    b: { bg: "#EDF5FC", fg: "#3B82F6" },
+    y: { bg: "#FEF5E7", fg: C.warn },
+  };
+  const t = tones[tone] || tones.g;
+  return (
+    <div style={{
+      width: size, height: size, borderRadius: size * 0.34, background: t.bg, color: t.fg,
+      display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+    }}>
+      <Icon size={size * 0.5} />
+    </div>
+  );
+};
+
 /* 안심점수 게이지 링 (마이크로 인터랙션 시그니처) */
 const ScoreRing = ({ score, size = 56 }) => {
   const r = (size - 8) / 2;
   const circ = 2 * Math.PI * r;
-  const tone = score >= 80 ? C.safe : score >= 65 ? "#3C4654" : C.danger;
+  const tone = score >= 80 ? C.safe : score >= 65 ? "#64748B" : C.danger;
   return (
     <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
       <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
@@ -660,17 +685,17 @@ const ScoreRing = ({ score, size = 56 }) => {
   );
 };
 
+/* Chip - 선택 시 Primary(위험 항목은 Red), 미선택 시 흰 배경 + 테두리 (design.md) */
 const Chip = ({ active, children, onClick, danger }) => (
   <button
     onClick={onClick}
     style={{
-      fontFamily: FONT, fontSize: 13.5, fontWeight: 700, padding: "9px 15px",
-      borderRadius: 999, border: "none", cursor: "pointer", whiteSpace: "nowrap",
-      background: active ? (danger ? C.danger : C.ink) : C.card,
+      fontFamily: FONT, fontSize: 14, fontWeight: 600, padding: "11px 17px",
+      borderRadius: 999, cursor: "pointer", whiteSpace: "nowrap",
+      border: "1px solid " + (active ? (danger ? C.danger : C.primary) : C.line),
+      background: active ? (danger ? C.danger : C.primary) : C.card,
       color: active ? "#FFF" : C.ink,
-      boxShadow: active ? "none" : "0 1px 4px rgba(25,31,40,0.06)",
-      transform: active ? "scale(1.03)" : "scale(1)",
-      transition: "all .18s cubic-bezier(.22,1,.36,1)",
+      transition: "all .2s ease",
     }}
   >
     {children}
@@ -699,10 +724,11 @@ const CertBadge = ({ c }) => (
 const Card = ({ children, style, onClick }) => (
   <div
     onClick={onClick}
+    className="cr-card"
     style={{
-      background: C.card, borderRadius: 20, padding: 18,
-      boxShadow: "0 1px 6px rgba(25,31,40,0.05)",
-      transition: "transform .15s ease, box-shadow .15s ease",
+      background: C.card, borderRadius: 24, padding: 24,
+      border: "1px solid " + C.cardLine,
+      boxShadow: C.shadow,
       cursor: onClick ? "pointer" : "default",
       ...style,
     }}
@@ -721,7 +747,7 @@ const SectionTitle = ({ emoji, children, sub }) => (
           display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 15,
         }}>{emoji}</span>
       )}
-      <span style={{ fontSize: 20, fontWeight: 800, color: C.ink, letterSpacing: "-0.02em" }}>{children}</span>
+      <span style={{ fontSize: 22, fontWeight: 700, color: C.ink, letterSpacing: "-0.02em" }}>{children}</span>
     </div>
     {sub && <div style={{ fontSize: 13, color: C.muted, marginTop: 7, lineHeight: 1.55 }}>{sub}</div>}
   </div>
@@ -985,15 +1011,35 @@ export default function CareRoadApp() {
     return (
       <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink, letterSpacing: "-0.01em" }}>
         <div style={{ maxWidth: wide ? 640 : 420, margin: "0 auto", padding: "36px 20px 130px" }}>
-          <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", color: C.ink }}>
-            CAREROAD<span style={{ color: C.primary }}>.</span>
+          <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: "0.13em", color: C.ink }}>
+            CARE<span style={{ color: C.primary }}>ROAD</span>
           </div>
-          <h1 style={{ fontSize: 27, fontWeight: 800, lineHeight: 1.35, margin: "10px 0 6px" }}>
-            내 몸 상태를 알려주면<br />여행을 골라드려요 ✨
-          </h1>
-          <p style={{ fontSize: 14.5, color: C.muted, lineHeight: 1.6, marginBottom: 24 }}>
-            질환 · 알러지 · 보행 수준에 맞춰<br />맛집, 산책, 드라이브를 추천해요.
-          </p>
+          {/* Hero (design.md) - 산·해 일러스트 + 신뢰 배지 + 큰 타이포 */}
+          <div style={{ position: "relative", overflow: "hidden" }}>
+            <div style={{
+              position: "absolute", right: -6, top: 12, width: 120, height: 120, borderRadius: 40,
+              background: "linear-gradient(145deg, rgba(31,138,112,0.10), transparent 70%)",
+              display: "flex", alignItems: "center", justifyContent: "center", color: C.primary, pointerEvents: "none",
+            }}>
+              <svg width="72" height="72" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="17.5" cy="6" r="2.6" fill="#FBC258" stroke="none" opacity=".9" />
+                <path d="m8 5 4 8 3-3 5 13H2L8 5z" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M4.14 16.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+            </div>
+            <div className="flex items-center gap-1.5" style={{
+              display: "inline-flex", background: C.gradSoft, color: C.primary,
+              fontSize: 13, fontWeight: 700, borderRadius: 999, padding: "8px 15px", margin: "22px 0 14px",
+            }}>
+              <ShieldCheck size={14} /> 만성질환자 안심 여행 파트너
+            </div>
+            <h1 style={{ fontSize: 38, fontWeight: 700, lineHeight: 1.25, margin: "0 0 12px", letterSpacing: "-0.03em" }}>
+              오늘도<br />안전한 여행
+            </h1>
+            <p style={{ fontSize: 16, color: C.muted, lineHeight: 1.7, marginBottom: 26 }}>
+              건강 상태를 분석하여 당신에게<br />가장 편안한 여행을 추천합니다.
+            </p>
+          </div>
 
           <Card style={{ marginBottom: 14 }}>
             <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>누구를 위한 프로필인가요?</div>
@@ -1012,8 +1058,8 @@ export default function CareRoadApp() {
               placeholder="예: 홍길동"
               style={{
                 width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 15,
-                padding: "13px 15px", borderRadius: 14, border: "1.5px solid " + C.line,
-                outline: "none", background: C.bg,
+                height: 56, padding: "0 18px", borderRadius: 16, border: "1px solid " + C.line,
+                outline: "none", background: C.card,
               }}
             />
           </Card>
@@ -1081,12 +1127,12 @@ export default function CareRoadApp() {
               <button
                 onClick={() => { setStep("app"); setTab("home"); }}
                 style={{
-                  width: "100%", height: 56, borderRadius: 18, border: "none",
-                  background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 16, fontWeight: 800,
-                  cursor: "pointer", boxShadow: "0 8px 22px rgba(10,92,70,0.30)",
+                  width: "100%", height: 52, borderRadius: 18, border: "none",
+                  background: C.primary, color: "#FFF", fontFamily: FONT, fontSize: 16, fontWeight: 600,
+                  cursor: "pointer", boxShadow: "0 8px 22px rgba(31,138,112,0.25)",
                 }}
               >
-                등록하고 추천받기 →
+                건강 프로필 만들기 →
               </button>
             </div>
           </div>
@@ -1100,12 +1146,12 @@ export default function CareRoadApp() {
     <div style={{ fontFamily: FONT, background: C.bg, minHeight: "100vh", color: C.ink, letterSpacing: "-0.01em" }}>
       <div style={{ maxWidth: wide ? 1160 : 420, margin: "0 auto", paddingBottom: wide ? 48 : 100 }}>
 
-        {/* 글래스 헤더 */}
-        <div style={{ position: "sticky", top: 0, zIndex: 10, ...GLASS, borderBottom: "1px solid rgba(255,255,255,0.5)" }}>
-          <div className="flex items-center justify-between" style={{ padding: "14px 20px" }}>
+        {/* 글래스 헤더 - 72px sticky blur (design.md) */}
+        <div style={{ position: "sticky", top: 0, zIndex: 10, ...GLASS, borderBottom: "1px solid " + C.cardLine }}>
+          <div className="flex items-center justify-between" style={{ padding: "12px 20px", minHeight: 72 }}>
             <div>
-              <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: "0.08em", color: C.ink }}>
-                CAREROAD<span style={{ color: C.primary }}>.</span>
+              <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: "0.13em", color: C.ink }}>
+                CARE<span style={{ color: C.primary }}>ROAD</span>
               </div>
               <button
                 onClick={() => setRegionSheet(true)}
@@ -1226,9 +1272,9 @@ export default function CareRoadApp() {
                   <button
                     onClick={() => setRegionSheet(true)}
                     style={{
-                      fontFamily: FONT, fontSize: 13.5, fontWeight: 800, padding: "9px 15px",
+                      fontFamily: FONT, fontSize: 14, fontWeight: 600, padding: "11px 17px",
                       borderRadius: 999, border: "none", cursor: "pointer", whiteSpace: "nowrap",
-                      background: C.grad, color: "#FFF", boxShadow: "0 4px 12px rgba(10,92,70,0.25)",
+                      background: C.primary, color: "#FFF", boxShadow: "0 4px 12px rgba(31,138,112,0.22)",
                     }}
                   >
                     전국에서 찾기
@@ -1241,54 +1287,63 @@ export default function CareRoadApp() {
             <div style={{ fontSize: 12.5, fontWeight: 800, color: C.primary, margin: "0 2px 7px" }}>③ 오늘은 이렇게 즐겨보세요</div>
             <div style={wide ? { display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 22, alignItems: "start" } : undefined}>
             <div>
-            {/* 히어로: 오늘의 안심 맛집 (그라디언트 카드) */}
+            {/* 히어로: 오늘의 안심 맛집 - 프리미엄 추천 카드 (사진 영역 + 플로팅 점수, design.md) */}
             {topPick && (
-            <div style={{
-              background: C.grad, borderRadius: 24, padding: 20, color: "#FFF",
-              boxShadow: "0 12px 28px rgba(10,92,70,0.30)", marginBottom: 14,
+            <div className="cr-card" style={{
+              background: C.card, borderRadius: 24, overflow: "hidden",
+              border: "1px solid " + C.cardLine, boxShadow: C.shadow, marginBottom: 14,
             }}>
-              <div className="flex items-center gap-1.5" style={{ fontSize: 12.5, fontWeight: 800, opacity: 0.9, marginBottom: 12 }}>
-                <Sparkles size={14} /> 오늘의 안심 맛집
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div style={{ fontSize: 20, fontWeight: 800 }}>{topPick.name}</div>
-                  <div style={{ fontSize: 13, opacity: 0.85, marginTop: 3 }}>
-                    {[catEmoji(topPick.cat) + " " + topPick.cat, topPick.area, topPick.dist].filter(Boolean).join(" · ")}
-                  </div>
+              <div style={{
+                position: "relative", height: 172,
+                background: "radial-gradient(110px 70px at 78% 24%, rgba(255,255,255,.4), transparent 60%), " + C.grad,
+              }}>
+                <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, transparent 46%, rgba(15,60,48,.34))" }} />
+                <div className="flex items-center gap-1.5" style={{
+                  position: "absolute", left: 20, top: 16, color: "#FFF", fontSize: 12.5, fontWeight: 700,
+                  background: "rgba(255,255,255,0.18)", backdropFilter: "blur(8px)", borderRadius: 999, padding: "7px 13px",
+                }}>
+                  <Sparkles size={13} /> 오늘의 안심 맛집
                 </div>
                 <div style={{
-                  background: "rgba(255,255,255,0.2)", backdropFilter: "blur(8px)",
-                  borderRadius: 16, padding: "10px 14px", textAlign: "center", flexShrink: 0,
+                  position: "absolute", right: 16, top: 14, width: 62, height: 62, borderRadius: 20,
+                  background: "rgba(255,255,255,0.94)", backdropFilter: "blur(8px)",
+                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+                  boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
                 }}>
-                  <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1 }}>{topPick.safety.score}</div>
-                  <div style={{ fontSize: 9.5, fontWeight: 700, opacity: 0.9, marginTop: 2 }}>안심점수</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: C.primary, lineHeight: 1 }}>{topPick.safety.score}</div>
+                  <div style={{ fontSize: 9.5, fontWeight: 700, color: C.muted, marginTop: 3 }}>안심점수</div>
+                </div>
+                <div style={{ position: "absolute", left: 20, bottom: 14, right: 92, color: "#FFF" }}>
+                  <div style={{ fontSize: 21, fontWeight: 700, letterSpacing: "-0.02em" }}>{topPick.name}</div>
+                  <div style={{ fontSize: 13, opacity: 0.88, marginTop: 2 }}>
+                    {[topPick.cat, topPick.area, topPick.dist].filter(Boolean).join(" · ")}
+                  </div>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1.5" style={{ marginTop: 12 }}>
-                {(topPick.certs || []).map((c) => (
-                  <span key={c} style={{ fontSize: 11, fontWeight: 700, background: "rgba(255,255,255,0.22)", borderRadius: 8, padding: "4px 9px" }}>
-                    {CERTS[c].emoji} {CERTS[c].label}
-                  </span>
-                ))}
+              <div style={{ padding: "18px 20px 20px" }}>
+                <div className="flex flex-wrap gap-1.5" style={{ marginBottom: 12 }}>
+                  {(topPick.certs || []).map((c) => (
+                    <span key={c} style={{ fontSize: 12, fontWeight: 700, color: C.primary, background: C.gradSoft, borderRadius: 999, padding: "7px 12px" }}>
+                      {CERTS[c].label}
+                    </span>
+                  ))}
+                  {topPick.safety.reasons.slice(0, 2).map((r) => (
+                    <span key={r} className="flex items-center gap-1" style={{ fontSize: 12, fontWeight: 700, color: C.primary, background: C.gradSoft, borderRadius: 999, padding: "7px 12px" }}>
+                      <CheckCircle2 size={12} /> {r}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  onClick={() => { setTab("food"); setOpenId(topPick.id); loadDetail(topPick); loadShare(topPick); }}
+                  style={{
+                    width: "100%", height: 52, borderRadius: 18, border: "none",
+                    background: C.primary, color: "#FFF",
+                    fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer",
+                  }}
+                >
+                  {topPick.safety.pending ? "식당 기본정보 확인하기" : "메뉴별 알러지 확인하기"}
+                </button>
               </div>
-              <div style={{ marginTop: 12 }}>
-                {topPick.safety.reasons.slice(0, 2).map((r) => (
-                  <div key={r} className="flex items-center gap-1.5" style={{ fontSize: 13, marginTop: 4, opacity: 0.95 }}>
-                    <CheckCircle2 size={13} /> {r}
-                  </div>
-                ))}
-              </div>
-              <button
-                onClick={() => { setTab("food"); setOpenId(topPick.id); loadDetail(topPick); loadShare(topPick); }}
-                style={{
-                  width: "100%", height: 46, marginTop: 14, borderRadius: 14, border: "none",
-                  background: "rgba(255,255,255,0.95)", color: C.primary,
-                  fontFamily: FONT, fontSize: 14.5, fontWeight: 800, cursor: "pointer",
-                }}
-              >
-                {topPick.safety.pending ? "식당 기본정보 확인하기" : "메뉴별 알러지 확인하기"}
-              </button>
             </div>
             )}
             {!topPick && (
@@ -1365,7 +1420,7 @@ export default function CareRoadApp() {
               )}
               {data.infra.pharmacies.map((p) => (
                 <div key={p.name} className="flex items-center gap-3" style={{ padding: "7px 0" }}>
-                  <Squircle emoji="💊" size={38} bg={C.bg} />
+                  <IconBox Icon={Pill} tone="g" />
                   <div style={{ flex: 1 }}>
                     <span style={{ fontSize: 14, fontWeight: 700 }}>{p.name}</span>
                     <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{p.dist}</span>
@@ -1380,7 +1435,7 @@ export default function CareRoadApp() {
               ))}
               {data.infra.er && (
               <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
-                <Squircle emoji="⛑️" size={38} bg={C.dangerSoft} />
+                <IconBox Icon={Cross} tone="r" />
                 <div style={{ flex: 1 }}>
                   <span style={{ fontSize: 14, fontWeight: 700 }}>{data.infra.er.name}</span>
                   <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{data.infra.er.dist}</span>
@@ -1390,7 +1445,7 @@ export default function CareRoadApp() {
               )}
               {profile.diseases.includes("kidney") && data.infra.dialysis && (
                 <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
-                  <Squircle emoji="🩺" size={38} bg="#EAF3FF" />
+                  <IconBox Icon={Stethoscope} tone="b" />
                   <div style={{ flex: 1 }}>
                     <span style={{ fontSize: 14, fontWeight: 700 }}>{data.infra.dialysis.name}</span>
                     <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{data.infra.dialysis.dist}</span>
@@ -1400,7 +1455,7 @@ export default function CareRoadApp() {
               )}
               {data.infra.toilets != null && (
               <div className="flex items-center gap-3" style={{ padding: "7px 0" }}>
-                <Squircle emoji="🚻" size={38} bg={C.bg} />
+                <IconBox Icon={MapPin} tone="y" />
                 <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: C.ink }}>
                   반경 5km 공중화장실 <b>{data.infra.toilets}곳</b>
                   <div style={{ fontSize: 11.5, color: C.muted, marginTop: 1 }}>산책 · 드라이브 코스 위에 표시돼요</div>
@@ -1485,7 +1540,7 @@ export default function CareRoadApp() {
 
             {/* 뽑기 결과 배너 */}
             {comboName && (
-              <div style={{ background: C.grad, borderRadius: 16, padding: "13px 16px", marginBottom: 14, color: "#FFF", boxShadow: "0 8px 20px rgba(10,92,70,0.25)" }}>
+              <div style={{ background: C.grad, borderRadius: 16, padding: "13px 16px", marginBottom: 14, color: "#FFF", boxShadow: "0 8px 20px rgba(31,138,112,0.25)" }}>
                 <div style={{ fontSize: 11.5, fontWeight: 800, opacity: 0.9 }}>🎉 여행 뽑기 결과</div>
                 <div style={{ fontSize: 18, fontWeight: 800, marginTop: 2 }}>{comboName}</div>
               </div>
@@ -1527,9 +1582,9 @@ export default function CareRoadApp() {
               onClick={drawPlan}
               disabled={drawing}
               style={{
-                width: "100%", height: 54, marginTop: 18, borderRadius: 16, border: "none",
-                background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 15.5, fontWeight: 800,
-                cursor: "pointer", boxShadow: "0 8px 20px rgba(10,92,70,0.25)",
+                width: "100%", height: 52, marginTop: 18, borderRadius: 18, border: "none",
+                background: C.primary, color: "#FFF", fontFamily: FONT, fontSize: 15.5, fontWeight: 600,
+                cursor: "pointer", boxShadow: "0 8px 20px rgba(31,138,112,0.22)",
                 opacity: drawing ? 0.7 : 1, transition: "transform .15s",
               }}
             >
@@ -1570,7 +1625,7 @@ export default function CareRoadApp() {
                   markers={foodList.filter((r) => r.lat).map((r) => ({
                     lat: r.lat, lng: r.lng, label: r.name,
                     sub: "안심점수 " + r.safety.score + "점 · " + r.cat,
-                    color: r.safety.score >= 80 ? "#0E8A6D" : r.safety.score >= 65 ? "#3C4654" : "#E5484D",
+                    color: r.safety.score >= 80 ? "#1F8A70" : r.safety.score >= 65 ? "#64748B" : "#EF4444",
                   }))}
                 />
                 <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6, textAlign: "center" }}>
@@ -1635,7 +1690,7 @@ export default function CareRoadApp() {
                     <div className="flex items-center gap-1.5" style={{
                       marginTop: 10, fontSize: 12.5, fontWeight: 700, borderRadius: 12, padding: "9px 12px",
                       color: r.pending ? C.warn : conflict.length ? C.danger : C.safe,
-                      background: r.pending ? "#FBF1E3" : conflict.length ? C.dangerSoft : C.safeSoft,
+                      background: r.pending ? "#FEF5E7" : conflict.length ? C.dangerSoft : C.safeSoft,
                     }}>
                       {r.pending
                         ? <><Info size={14} /> 안심정보 등록 대기 - 알러지 정보 미확인</>
@@ -1705,7 +1760,7 @@ export default function CareRoadApp() {
 
                         <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>메뉴별 안심 정보</div>
                         {r.pending && (
-                          <div style={{ background: "#FBF1E3", borderRadius: 14, padding: "12px 13px", marginBottom: 8 }}>
+                          <div style={{ background: "#FEF5E7", borderRadius: 14, padding: "12px 13px", marginBottom: 8 }}>
                             <div style={{ fontSize: 12.5, fontWeight: 800, color: C.warn }}>안심정보 등록 대기</div>
                             <div style={{ fontSize: 12, color: C.ink, marginTop: 4, lineHeight: 1.6 }}>
                               메뉴별 알러지·나트륨·당 정보가 아직 등록되지 않았어요.
@@ -1789,7 +1844,7 @@ export default function CareRoadApp() {
                                         {hit.length > 0 && <AlertTriangle size={13} />}{m.name}
                                         <span style={{
                                           fontSize: 10, fontWeight: 800, borderRadius: 6, padding: "2px 6px", marginLeft: 4,
-                                          color: m.verified ? C.safe : C.warn, background: m.verified ? C.safeSoft : "#FBF1E3",
+                                          color: m.verified ? C.safe : C.warn, background: m.verified ? C.safeSoft : "#FEF5E7",
                                         }}>
                                           {m.verified ? "✓ 교차 확인 " + m.count + "건" : "제보 " + m.count + "건 · 확인 중"}
                                         </span>
@@ -1978,7 +2033,7 @@ export default function CareRoadApp() {
         {/* ---------- 드라이브 ---------- */}
         {tab === "drive" && (
           <div style={{ padding: "18px 20px 0" }}>
-            <SectionTitle emoji="🚗" sub="실제 차량 이동 데이터(공공데이터포털 연관관광지)로 검증된 코스예요.">
+            <SectionTitle emoji="🚗" sub="실제 차량 이동 데이터(연관관광지·티맵) 또는 주변 명소 동선으로 구성한 코스예요.">
               무리 없는 드라이브
             </SectionTitle>
             {data.drives.length === 0 && (
@@ -2019,7 +2074,7 @@ export default function CareRoadApp() {
                   <p className="flex items-start gap-1.5" style={{ fontSize: 12.5, color: C.ink, margin: "11px 0 8px", lineHeight: 1.5 }}>
                     <Info size={13} color={C.primary} style={{ marginTop: 2, flexShrink: 0 }} /> {d.note}
                   </p>
-                  <SourceBadge s="tmapOpen" />
+                  <SourceBadge s={d.src && SOURCES[d.src] ? d.src : "tmapOpen"} />
 
                   {dOpen && d.detail && (
                     <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, background: C.bg, borderRadius: 14, padding: "12px 13px" }}>
@@ -2052,7 +2107,7 @@ export default function CareRoadApp() {
                         ))}
                       </div>
                       {d.detail.caution && (
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: C.warn, background: "#FBF1E3", borderRadius: 8, padding: "7px 10px", marginTop: 9, lineHeight: 1.5 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: C.warn, background: "#FEF5E7", borderRadius: 8, padding: "7px 10px", marginTop: 9, lineHeight: 1.5 }}>
                           {d.detail.caution}
                         </div>
                       )}
@@ -2287,9 +2342,9 @@ export default function CareRoadApp() {
             <button
               onClick={() => { window.location.href = "tel:119"; }}
               style={{
-                width: "100%", height: 54, borderRadius: 16, border: "none",
-                background: C.danger, color: "#FFF", fontFamily: FONT, fontSize: 17, fontWeight: 800,
-                cursor: "pointer", boxShadow: "0 8px 20px rgba(229,72,77,0.30)",
+                width: "100%", height: 52, borderRadius: 18, border: "none",
+                background: C.danger, color: "#FFF", fontFamily: FONT, fontSize: 17, fontWeight: 700,
+                cursor: "pointer", boxShadow: "0 8px 20px rgba(239,68,68,0.28)",
               }}
             >
               📞 119 전화 연결
@@ -2340,7 +2395,7 @@ export default function CareRoadApp() {
                 </div>
                 <button
                   onClick={() => setShareModal(null)}
-                  style={{ width: "100%", height: 48, marginTop: 16, borderRadius: 14, border: "none", background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 14.5, fontWeight: 800, cursor: "pointer" }}
+                  style={{ width: "100%", height: 52, marginTop: 16, borderRadius: 18, border: "none", background: C.primary, color: "#FFF", fontFamily: FONT, fontSize: 14.5, fontWeight: 600, cursor: "pointer" }}
                 >
                   확인
                 </button>
@@ -2360,7 +2415,7 @@ export default function CareRoadApp() {
                       onChange={(e) => setShareForm((f) => ({ ...f, menuName: e.target.value }))}
                       placeholder="예: 순두부백반"
                       maxLength={40}
-                      style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14.5, padding: "12px 14px", borderRadius: 13, border: "1.5px solid " + C.line, outline: "none", background: C.bg, marginBottom: 14 }}
+                      style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14.5, height: 56, padding: "0 18px", borderRadius: 16, border: "1px solid " + C.line, outline: "none", background: C.card, marginBottom: 14 }}
                     />
                     <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>이 메뉴에 들어가는 알러지 유발물질</div>
                     <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 10 }}>아는 것만 선택해도 괜찮아요 (식약처 19종)</div>
@@ -2406,7 +2461,7 @@ export default function CareRoadApp() {
                       onChange={(e) => setShareForm((f) => ({ ...f, value: e.target.value }))}
                       placeholder="예: 저염 조리 요청 가능 / 휠체어 출입 편해요"
                       maxLength={80}
-                      style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14.5, padding: "12px 14px", borderRadius: 13, border: "1.5px solid " + C.line, outline: "none", background: C.bg }}
+                      style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14.5, height: 56, padding: "0 18px", borderRadius: 16, border: "1px solid " + C.line, outline: "none", background: C.card }}
                     />
                   </>
                 )}
@@ -2421,8 +2476,8 @@ export default function CareRoadApp() {
                   onClick={submitShare}
                   disabled={shareBusy}
                   style={{
-                    width: "100%", height: 50, marginTop: 16, borderRadius: 14, border: "none",
-                    background: C.grad, color: "#FFF", fontFamily: FONT, fontSize: 15, fontWeight: 800,
+                    width: "100%", height: 52, marginTop: 16, borderRadius: 18, border: "none",
+                    background: C.primary, color: "#FFF", fontFamily: FONT, fontSize: 15, fontWeight: 600,
                     cursor: "pointer", opacity: shareBusy ? 0.7 : 1,
                   }}
                 >
@@ -2437,10 +2492,15 @@ export default function CareRoadApp() {
         </div>
       )}
 
-      {/* 글래스 하단 탭바 - 모바일 전용 (데스크톱은 헤더 내비) */}
+      {/* 플로팅 하단 내비 - 모바일 전용 (design.md: 부유형 + blur + 활성 초록 원형) */}
       {!wide && (
-      <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, ...GLASS, borderTop: "1px solid rgba(255,255,255,0.5)" }}>
-        <div className="flex" style={{ maxWidth: 420, margin: "0 auto", padding: "6px 8px 10px" }}>
+      <div style={{
+        position: "fixed", bottom: 14, left: "50%", transform: "translateX(-50%)", zIndex: 45,
+        width: "min(92%, 430px)", borderRadius: 24, padding: "8px 12px",
+        ...GLASS, border: "1px solid " + C.cardLine,
+        boxShadow: "0 10px 34px rgba(31,138,112,0.12)",
+      }}>
+        <div className="flex">
           {NAV_TABS.map(({ id, label, Icon }) => {
             const on = tab === id;
             return (
@@ -2448,17 +2508,16 @@ export default function CareRoadApp() {
                 key={id}
                 onClick={() => setTab(id)}
                 className="flex-1 flex flex-col items-center gap-1"
-                style={{ padding: "8px 0", background: "none", border: "none", cursor: "pointer", fontFamily: FONT }}
+                style={{ padding: "4px 0", background: "none", border: "none", cursor: "pointer", fontFamily: FONT }}
               >
                 <div style={{
-                  width: 40, height: 30, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center",
-                  background: on ? C.gradSoft : "transparent",
-                  transform: on ? "translateY(-1px)" : "none",
-                  transition: "all .2s cubic-bezier(.22,1,.36,1)",
+                  width: 42, height: 42, borderRadius: 999, display: "flex", alignItems: "center", justifyContent: "center",
+                  background: on ? C.primary : "transparent",
+                  transition: "all .2s ease",
                 }}>
-                  <Icon size={19} color={on ? C.primary : C.muted} strokeWidth={on ? 2.4 : 2} />
+                  <Icon size={20} color={on ? "#FFFFFF" : C.muted} strokeWidth={on ? 2.3 : 2} />
                 </div>
-                <span style={{ fontSize: 10.5, fontWeight: 800, color: on ? C.primary : C.muted }}>{label}</span>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: on ? C.primary : C.muted }}>{label}</span>
               </button>
             );
           })}

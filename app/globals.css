@@ -1,5 +1,15 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-html, body { margin: 0; padding: 0; background: #F6F7F5; }
+html, body { margin: 0; padding: 0; background: #FBFCFA; }
+html { color-scheme: light; } /* 케어 앱 특성상 밝은 라이트 톤 고정 */
 * { -webkit-tap-highlight-color: transparent; }
+
+/* 인풋 포커스 - Primary, 아웃라인 제거 (design.md) */
+input:focus { border-color: #1F8A70 !important; outline: none; }
+
+/* 카드 hover 부상 효과 (design.md: translateY(-2px), 0.2s) */
+.cr-card { transition: transform .2s ease, box-shadow .2s ease; }
+@media (hover: hover) {
+  .cr-card:hover { transform: translateY(-2px); }
+}

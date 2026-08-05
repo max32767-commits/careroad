@@ -30,7 +30,7 @@ const dotHtml = (color, title) =>
 const popupHtml = (title, sub) =>
   `<div style="background:#FFF;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.18);` +
   `padding:8px 12px;font-size:12px;font-weight:700;color:#171B21;white-space:nowrap;transform:translateY(-6px);">` +
-  `${title}${sub ? `<div style="font-weight:600;color:#79828D;margin-top:2px;">${sub}</div>` : ""}</div>`;
+  `${title}${sub ? `<div style="font-weight:600;color:#6B7280;margin-top:2px;">${sub}</div>` : ""}</div>`;
 
 export default function MapView({ center, zoom = 13, markers = [], line = false, height = 220 }) {
   const boxRef = useRef(null);
@@ -59,7 +59,7 @@ export default function MapView({ center, zoom = 13, markers = [], line = false,
         bounds.extend(pos);
         const title = (m.order ? m.order + ". " : "") + m.label;
         const el = document.createElement("div");
-        el.innerHTML = dotHtml(m.color || "#0E8A6D", title);
+        el.innerHTML = dotHtml(m.color || "#1F8A70", title);
         const dot = new kakao.maps.CustomOverlay({ position: pos, content: el, yAnchor: 0.5, zIndex: 2 });
         dot.setMap(map);
         const popup = new kakao.maps.CustomOverlay({
@@ -74,7 +74,7 @@ export default function MapView({ center, zoom = 13, markers = [], line = false,
       });
       if (line && pts.length > 1) {
         new kakao.maps.Polyline({
-          map, path: pts, strokeWeight: 3, strokeColor: "#0E8A6D", strokeOpacity: 0.85, strokeStyle: "shortdash",
+          map, path: pts, strokeWeight: 3, strokeColor: "#1F8A70", strokeOpacity: 0.85, strokeStyle: "shortdash",
         });
       }
       if (pts.length > 1) map.setBounds(bounds, 28, 28, 28, 28);
@@ -100,14 +100,14 @@ export default function MapView({ center, zoom = 13, markers = [], line = false,
           if (m.lat == null || m.lng == null) return;
           const dot = L.circleMarker([m.lat, m.lng], {
             radius: 9, color: "#FFFFFF", weight: 2.5,
-            fillColor: m.color || "#0E8A6D", fillOpacity: 1,
+            fillColor: m.color || "#1F8A70", fillOpacity: 1,
           }).addTo(map);
           const title = (m.order ? m.order + ". " : "") + m.label;
           dot.bindPopup("<b>" + title + "</b>" + (m.sub ? "<br/>" + m.sub : ""));
           pts.push([m.lat, m.lng]);
         });
         if (line && pts.length > 1) {
-          L.polyline(pts, { color: "#0E8A6D", weight: 3, dashArray: "6 6", opacity: 0.85 }).addTo(map);
+          L.polyline(pts, { color: "#1F8A70", weight: 3, dashArray: "6 6", opacity: 0.85 }).addTo(map);
         }
         if (pts.length > 1) map.fitBounds(pts, { padding: [28, 28] });
         mapRef.current = map;
@@ -133,7 +133,7 @@ export default function MapView({ center, zoom = 13, markers = [], line = false,
       {engine && (
         <div style={{
           position: "absolute", right: 8, bottom: 8, zIndex: 5, fontSize: 9.5, fontWeight: 700,
-          color: "#79828D", background: "rgba(255,255,255,0.85)", borderRadius: 6, padding: "2px 6px",
+          color: "#6B7280", background: "rgba(255,255,255,0.85)", borderRadius: 6, padding: "2px 6px",
         }}>
           {engine === "kakao" ? "카카오맵" : "OpenStreetMap"}
         </div>
