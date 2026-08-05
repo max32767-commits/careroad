@@ -986,6 +986,27 @@ export default function CareRoadApp() {
 
   const closeSheet = () => { setRegionSheet(false); setSheetSido(null); setSigunguList([]); };
 
+  /* 내비 경로 열기: 모바일이면 티맵 앱 딥링크 시도 -> 미설치 시 카카오맵 웹 폴백, PC는 카카오맵
+     dest: { name, lat?, lng? } (좌표 없으면 카카오맵 검색으로) */
+  const openNav = (dest) => {
+    if (!dest || !dest.name) return;
+    const hasCoord = dest.lat != null && dest.lng != null;
+    const kakaoUrl = hasCoord
+      ? "https://map.kakao.com/link/to/" + encodeURIComponent(dest.name) + "," + dest.lat + "," + dest.lng
+      : "https://map.kakao.com/link/search/" + encodeURIComponent(dest.name);
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isMobile && hasCoord) {
+      /* 티맵 앱 전환 시도 - 1.5초 내 화면 전환이 없으면(미설치) 카카오맵으로 폴백 */
+      const timer = setTimeout(() => { window.location.href = kakaoUrl; }, 1500);
+      const cancel = () => { if (document.hidden) clearTimeout(timer); };
+      document.addEventListener("visibilitychange", cancel, { once: true });
+      window.location.href =
+        "tmap://route?goalname=" + encodeURIComponent(dest.name) + "&goalx=" + dest.lng + "&goaly=" + dest.lat;
+    } else {
+      window.open(kakaoUrl, "_blank");
+    }
+  };
+
   const drawPlan = () => {
     if (drawing) return;
     setDrawing(true);
@@ -1148,22 +1169,25 @@ export default function CareRoadApp() {
 
         {/* 글래스 헤더 - 72px sticky blur (design.md) */}
         <div style={{ position: "sticky", top: 0, zIndex: 10, ...GLASS, borderBottom: "1px solid " + C.cardLine }}>
-          <div className="flex items-center justify-between" style={{ padding: "12px 20px", minHeight: 72 }}>
-            <div>
+          <div className="flex items-center justify-between" style={{ padding: "12px 20px", minHeight: 72, gap: 10 }}>
+            {/* 좌측: 브랜드 + 지역 - 긴 지역명은 말줄임 처리 (우측 버튼 밀림 방지) */}
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: "0.13em", color: C.ink }}>
                 CARE<span style={{ color: C.primary }}>ROAD</span>
               </div>
               <button
                 onClick={() => setRegionSheet(true)}
                 className="flex items-center gap-1"
-                style={{ fontSize: 12, fontWeight: 700, color: C.ink, marginTop: 1, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: FONT }}
+                style={{ fontSize: 12, fontWeight: 700, color: C.ink, marginTop: 1, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: FONT, maxWidth: "100%" }}
               >
-                <MapPin size={11} color={C.primary} /> {region.full} · 5km <ChevronDown size={11} color={C.muted} />
+                <MapPin size={11} color={C.primary} style={{ flexShrink: 0 }} />
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{region.full} · 5km</span>
+                <ChevronDown size={11} color={C.muted} style={{ flexShrink: 0 }} />
               </button>
             </div>
             {/* 데스크톱: 탭 내비를 헤더로 이동 */}
             {wide && (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1" style={{ flexShrink: 0 }}>
                 {NAV_TABS.map(({ id, label, Icon }) => {
                   const on = tab === id;
                   return (
@@ -1185,14 +1209,14 @@ export default function CareRoadApp() {
                 })}
               </div>
             )}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2" style={{ flexShrink: 0 }}>
               <button
                 onClick={() => setSos(true)}
                 className="flex items-center gap-1"
                 style={{
                   fontSize: 12.5, fontWeight: 800, color: "#FFF", background: C.danger,
                   border: "none", borderRadius: 999, padding: "8px 13px", cursor: "pointer",
-                  fontFamily: FONT, boxShadow: "0 4px 12px rgba(229,72,77,0.30)",
+                  fontFamily: FONT, boxShadow: "0 4px 12px rgba(239,68,68,0.28)", whiteSpace: "nowrap",
                 }}
               >
                 <Siren size={13} /> SOS
@@ -1202,8 +1226,8 @@ export default function CareRoadApp() {
                 className="flex items-center gap-1"
                 style={{
                   fontSize: 12.5, fontWeight: 700, color: C.ink, background: C.card,
-                  border: "none", borderRadius: 999, padding: "8px 13px", cursor: "pointer",
-                  fontFamily: FONT, boxShadow: "0 1px 4px rgba(25,31,40,0.08)",
+                  border: "1px solid " + C.line, borderRadius: 999, padding: "8px 13px", cursor: "pointer",
+                  fontFamily: FONT, whiteSpace: "nowrap",
                 }}
               >
                 <User size={13} color={C.primary} /> 내 정보
@@ -2016,6 +2040,7 @@ export default function CareRoadApp() {
                         </div>
                       )}
                       <button
+                        onClick={() => openNav({ name: w.name, lat: w.detail.lat, lng: w.detail.lng })}
                         className="flex items-center justify-center gap-1.5"
                         style={{ width: "100%", height: 42, marginTop: 11, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 13, fontWeight: 800, color: C.primary, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
                       >
@@ -2112,10 +2137,15 @@ export default function CareRoadApp() {
                         </div>
                       )}
                       <button
+                        onClick={() => {
+                          const stops = d.detail.stops || [];
+                          const s = stops[stops.length - 1];
+                          if (s) openNav({ name: s.name, lat: s.lat, lng: s.lng });
+                        }}
                         className="flex items-center justify-center gap-1.5"
                         style={{ width: "100%", height: 42, marginTop: 11, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 13, fontWeight: 800, color: C.primary, cursor: "pointer", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
                       >
-                        <Navigation size={13} /> 티맵으로 전체 경로 열기
+                        <Navigation size={13} /> 내비로 경로 열기 (티맵 · 카카오맵)
                       </button>
                     </div>
                   )}
