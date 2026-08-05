@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareRoad 리디자인 목업 v2</title>
+<style>
+  /* ==========================================================
+     CareRoad Redesign Mockup - design.md v2.0 기준
+     Calm · Modern · Medical · Travel · Premium · Minimal
+     ========================================================== */
+  :root{
+    --primary:#1F8A70;
+    --primary-hover:#17715C;
+    --primary-10:rgba(31,138,112,.10);
+    --secondary:#F5F7F6;
+    --bg:#FAFAFA;
+    --card:#FFFFFF;
+    --ink:#111827;
+    --muted:#6B7280;
+    --border:#E5E7EB;
+    --card-border:#F2F2F2;
+    --success:#16A34A;
+    --warning:#F59E0B;
+    --danger:#EF4444;
+    --shadow:0 4px 20px rgba(0,0,0,.04);
+    --r-card:24px; --r-btn:18px; --r-input:16px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --secondary:#1A211E;
+      --bg:#0F1412;
+      --card:#161C19;
+      --ink:#F3F4F6;
+      --muted:#9CA3AF;
+      --border:#2A322E;
+      --card-border:#222927;
+      --primary-10:rgba(31,138,112,.18);
+      --shadow:0 4px 20px rgba(0,0,0,.25);
+    }
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    font-family:'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.6;letter-spacing:-.01em;
+  }
+  svg{display:block}
+
+  /* ---------- Header : 72px sticky blur ---------- */
+  .hd{
+    position:sticky;top:0;z-index:40;height:72px;
+    background:color-mix(in srgb, var(--card) 82%, transparent);
+    backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+    border-bottom:1px solid var(--card-border);
+  }
+  .hd-in{width:92%;max-width:460px;margin:0 auto;height:100%;display:flex;align-items:center;justify-content:space-between}
+  .brand{font-size:16px;font-weight:800;letter-spacing:.14em}
+  .brand em{color:var(--primary);font-style:normal}
+  .hd-actions{display:flex;align-items:center;gap:8px}
+  .icon-btn{
+    width:48px;height:48px;border-radius:999px;border:none;background:transparent;
+    display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer;
+    transition:background .2s;
+  }
+  .icon-btn:hover{background:var(--primary-10);color:var(--primary)}
+  .sos{
+    height:44px;padding:0 18px;border:none;border-radius:999px;cursor:pointer;
+    background:var(--danger);color:#fff;font-weight:700;font-size:13.5px;font-family:inherit;
+    display:flex;align-items:center;gap:6px;transition:transform .2s;
+  }
+  .sos:active{transform:scale(.97)}
+  .avatar{width:40px;height:40px;border-radius:999px;background:linear-gradient(135deg,#1F8A70,#5BB89E);
+    display:flex;align-items:center;justify-content:center;color:#fff}
+
+  /* ---------- Shell : width 92%, max 460 ---------- */
+  .shell{width:92%;max-width:460px;margin:0 auto;padding:28px 0 140px}
+  section{margin-bottom:20px}
+
+  /* ---------- Fade-up ---------- */
+  .fade{opacity:0;transform:translateY(14px);transition:opacity .4s ease,transform .4s ease}
+  .fade.on{opacity:1;transform:none}
+
+  /* ---------- Hero ---------- */
+  .hero{position:relative;padding:36px 4px 8px;overflow:hidden}
+  .hero-badge{
+    display:inline-flex;align-items:center;gap:7px;
+    background:var(--primary-10);color:var(--primary);
+    font-size:13px;font-weight:700;border-radius:999px;padding:8px 15px;margin-bottom:18px;
+  }
+  .hero h1{font-size:40px;font-weight:700;line-height:1.25;letter-spacing:-.03em}
+  .hero p{font-size:16px;color:var(--muted);margin:14px 0 26px;line-height:1.7}
+  .hero-art{
+    position:absolute;right:-8px;top:22px;width:132px;height:132px;border-radius:44px;
+    background:linear-gradient(145deg,var(--primary-10),transparent 70%);
+    display:flex;align-items:center;justify-content:center;color:var(--primary);opacity:.9;
+    pointer-events:none;
+  }
+  .hero-art svg{opacity:.85}
+
+  /* ---------- Buttons : 52px / r18 / 600 ---------- */
+  .btn{
+    height:52px;border-radius:var(--r-btn);font-family:inherit;font-size:15.5px;font-weight:600;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;
+    padding:0 26px;transition:transform .2s,background .2s,border-color .2s;border:1px solid transparent;
+  }
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--primary);color:#fff}
+  .btn.primary:hover{background:var(--primary-hover)}
+  .btn.outline{background:var(--card);color:var(--ink);border-color:var(--border)}
+  .btn.outline:hover{border-color:var(--primary);color:var(--primary)}
+  .btn.danger{background:var(--danger);color:#fff}
+  .btn.full{width:100%}
+
+  /* ---------- Card ---------- */
+  .card{
+    background:var(--card);border:1px solid var(--card-border);border-radius:var(--r-card);
+    box-shadow:var(--shadow);padding:24px;transition:transform .2s,box-shadow .2s;
+  }
+  .card:hover{transform:translateY(-2px)}
+  .sec-title{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:34px 2px 14px;display:flex;align-items:center;gap:9px}
+  .sec-title svg{color:var(--primary)}
+  .sec-sub{font-size:13px;color:var(--muted);margin:-8px 2px 14px}
+
+  /* ---------- 건강 상태 카드 ---------- */
+  .health-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .health-head .ic{width:42px;height:42px;border-radius:14px;background:var(--primary-10);color:var(--primary);
+    display:flex;align-items:center;justify-content:center}
+  .health-head b{font-size:17px;font-weight:700}
+  .health-head span{font-size:13px;color:var(--muted);display:block}
+  .badges{display:flex;flex-wrap:wrap;gap:8px}
+  .badge{
+    display:inline-flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;
+    background:var(--secondary);border:1px solid var(--card-border);border-radius:999px;padding:9px 15px;
+  }
+  .badge svg{color:var(--primary)}
+  .badge.alert{color:var(--danger);background:color-mix(in srgb,var(--danger) 7%,var(--card))}
+  .badge.alert svg{color:var(--danger)}
+
+  /* ---------- Chip ---------- */
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    min-height:48px;padding:0 18px;border-radius:999px;font-family:inherit;font-size:14px;font-weight:600;
+    background:var(--card);color:var(--ink);border:1px solid var(--border);cursor:pointer;
+    transition:all .2s;display:inline-flex;align-items:center;gap:6px;
+  }
+  .chip:hover{background:var(--primary-10);border-color:var(--primary)}
+  .chip.on{background:var(--primary);border-color:var(--primary);color:#fff}
+
+  /* ---------- 추천 카드 (Premium) ---------- */
+  .reco{padding:0;overflow:hidden}
+  .reco-photo{
+    position:relative;height:190px;
+    background:
+      radial-gradient(90px 60px at 78% 28%, rgba(255,255,255,.25), transparent 60%),
+      linear-gradient(150deg,#2AA184 0%,#15604E 100%);
+  }
+  .reco-photo::after{content:"";position:absolute;inset:0;
+    background:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.38))}
+  .reco-photo .ph-ic{position:absolute;left:24px;bottom:52px;color:rgba(255,255,255,.5)}
+  .reco-label{position:absolute;left:24px;top:20px;z-index:2;display:inline-flex;align-items:center;gap:7px;
+    color:#fff;font-size:12.5px;font-weight:700;background:rgba(255,255,255,.18);
+    backdrop-filter:blur(8px);border-radius:999px;padding:7px 13px}
+  .reco-name{position:absolute;left:24px;bottom:18px;z-index:2;color:#fff}
+  .reco-name b{font-size:21px;font-weight:700;letter-spacing:-.02em}
+  .reco-name span{display:block;font-size:13px;opacity:.85;margin-top:2px}
+  .score{
+    position:absolute;right:20px;top:18px;z-index:2;width:64px;height:64px;border-radius:22px;
+    background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    box-shadow:0 8px 24px rgba(0,0,0,.18);
+  }
+  .score b{font-size:23px;font-weight:800;color:#1F8A70;line-height:1}
+  .score span{font-size:10px;font-weight:700;color:#6B7280;margin-top:3px}
+  .reco-body{padding:20px 24px 24px}
+  .reco-badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+  .reco-badges .badge{background:var(--primary-10);border-color:transparent;color:var(--primary);font-size:12.5px;padding:8px 13px}
+  .reco-badges .badge svg{color:var(--primary)}
+
+  /* ---------- 장소 카드 (좌 이미지 / 우 정보) ---------- */
+  .place{display:flex;gap:16px;align-items:center;padding:16px;margin-bottom:12px}
+  .place-thumb{
+    width:84px;height:84px;border-radius:20px;flex-shrink:0;position:relative;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;color:#fff;
+  }
+  .place-thumb.walk{background:linear-gradient(145deg,#34A88B,#1C7A62)}
+  .place-thumb.drive{background:linear-gradient(145deg,#4A9AD4,#2C6FA8)}
+  .place-info{flex:1;min-width:0}
+  .place-info b{font-size:16px;font-weight:700;letter-spacing:-.01em}
+  .place-meta{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted);margin:5px 0 9px}
+  .place-meta span{display:inline-flex;align-items:center;gap:4px}
+  .tags{display:flex;gap:6px;flex-wrap:wrap}
+  .tag{font-size:11.5px;font-weight:700;border-radius:8px;padding:4px 9px;background:var(--secondary);color:var(--muted)}
+  .tag.green{background:var(--primary-10);color:var(--primary)}
+
+  /* ---------- 인프라 아이콘 카드 그리드 ---------- */
+  .infra-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .infra{padding:18px;display:flex;flex-direction:column;gap:12px}
+  .infra .ic{width:44px;height:44px;border-radius:15px;display:flex;align-items:center;justify-content:center}
+  .infra .ic.g{background:var(--primary-10);color:var(--primary)}
+  .infra .ic.r{background:color-mix(in srgb,var(--danger) 9%,var(--card));color:var(--danger)}
+  .infra .ic.b{background:color-mix(in srgb,#3B82F6 10%,var(--card));color:#3B82F6}
+  .infra .ic.y{background:color-mix(in srgb,var(--warning) 12%,var(--card));color:var(--warning)}
+  .infra b{font-size:14.5px;font-weight:700;line-height:1.4}
+  .infra-meta{display:flex;gap:6px;flex-wrap:wrap}
+
+  /* ---------- Input ---------- */
+  .input{
+    width:100%;height:56px;border-radius:var(--r-input);border:1px solid var(--border);
+    background:var(--card);color:var(--ink);font-family:inherit;font-size:15px;padding:0 18px;outline:none;
+    transition:border-color .2s;
+  }
+  .input:focus{border-color:var(--primary)}
+  .input::placeholder{color:var(--muted)}
+
+  /* ---------- Empty & Skeleton ---------- */
+  .empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 24px}
+  .empty .art{width:76px;height:76px;border-radius:26px;background:var(--primary-10);color:var(--primary);
+    display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  .empty b{font-size:16px;font-weight:700}
+  .empty span{font-size:13.5px;color:var(--muted);margin-top:5px}
+  .spinner{width:22px;height:22px;border-radius:999px;border:3px solid var(--primary-10);
+    border-top-color:var(--primary);animation:spin 1s linear infinite;margin-top:18px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .sk{position:relative;overflow:hidden;background:var(--secondary);border-radius:12px}
+  .sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);
+    background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--card) 60%,transparent),transparent);
+    animation:shimmer 1.4s infinite}
+  @keyframes shimmer{to{transform:translateX(100%)}}
+
+  /* ---------- Floating Bottom Nav ---------- */
+  .bnav{
+    position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:50;
+    width:min(92%,430px);border-radius:24px;padding:10px 16px;
+    background:color-mix(in srgb, var(--card) 90%, transparent);
+    backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+    border:1px solid var(--card-border);box-shadow:0 10px 34px rgba(0,0,0,.10);
+    display:flex;justify-content:space-between;
+  }
+  .bnav button{
+    flex:1;background:none;border:none;cursor:pointer;font-family:inherit;
+    display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0;color:var(--muted);
+  }
+  .bnav .dot{width:44px;height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;
+    transition:background .2s,color .2s}
+  .bnav button.on{color:var(--primary)}
+  .bnav button.on .dot{background:var(--primary);color:#fff}
+  .bnav span{font-size:10.5px;font-weight:700}
+
+  .note{font-size:12px;color:var(--muted);text-align:center;margin-top:26px;line-height:1.7}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="hd">
+  <div class="hd-in">
+    <div class="brand">CARE<em>ROAD</em></div>
+    <div class="hd-actions">
+      <button class="icon-btn" title="알림" aria-label="알림">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      </button>
+      <button class="sos">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+        SOS
+      </button>
+      <div class="avatar">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+
+  <!-- Hero -->
+  <section class="hero fade">
+    <div class="hero-art">
+      <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/><path d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"/></svg>
+    </div>
+    <div class="hero-badge">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+      만성질환자 안심 여행 파트너
+    </div>
+    <h1>오늘도<br>안전한 여행</h1>
+    <p>AI가 건강 상태를 분석하여<br>당신에게 가장 편안한 여행을 추천합니다.</p>
+    <button class="btn primary">
+      건강 프로필 만들기
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+    </button>
+  </section>
+
+  <!-- 건강 상태 카드 -->
+  <section class="card fade">
+    <div class="health-head">
+      <div class="ic">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+      </div>
+      <div><b>건강 상태</b><span>홍길동님의 프로필 기준</span></div>
+    </div>
+    <div class="badges">
+      <span class="badge">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        당뇨
+      </span>
+      <span class="badge">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+        고혈압
+      </span>
+      <span class="badge alert">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>
+        갑각류 알레르기
+      </span>
+    </div>
+  </section>
+
+  <!-- 추천 카드 (Premium) -->
+  <div class="sec-title fade">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+    오늘의 안심 맛집
+  </div>
+  <section class="card reco fade">
+    <div class="reco-photo">
+      <div class="reco-label">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+        AI 맞춤 추천
+      </div>
+      <div class="score"><b>98</b><span>안심점수</span></div>
+      <svg class="ph-ic" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+      <div class="reco-name"><b>초당 순두부마을</b><span>한식 · 초당동 · 1.2km</span></div>
+    </div>
+    <div class="reco-body">
+      <div class="reco-badges">
+        <span class="badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          알레르기 안심
+        </span>
+        <span class="badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          저염 조리 대응
+        </span>
+        <span class="badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          공식 인증 3종
+        </span>
+      </div>
+      <button class="btn primary full">메뉴 확인하기</button>
+    </div>
+  </section>
+
+  <!-- 장소 카드 -->
+  <div class="sec-title fade">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Zm10.75-5.51a1 1 0 0 0-1.5 0l-.55.62a1 1 0 0 1-1.5 0l-.55-.62a1 1 0 0 0-1.5 0"/><path d="M16 17h4"/><path d="M14 16v-2.38C14 11.5 12.97 10.5 13 8c.03-2.72 1.49-6 4.5-6C19.37 2 20 3.8 20 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/></svg>
+    식후 산책 코스
+  </div>
+  <p class="sec-sub fade">두루누비·무장애 정보 기반 · 내 보행 수준 반영</p>
+
+  <section class="card place fade">
+    <div class="place-thumb walk">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10v.2A3 3 0 0 1 8.9 16v0H5v0h0a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"/><path d="M7 16v6M13 19v3M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/></svg>
+    </div>
+    <div class="place-info">
+      <b>경포호 순환 산책로</b>
+      <div class="place-meta">
+        <span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22l14-4-9-9-4 14"/><circle cx="16" cy="6" r="3"/></svg>
+          4.3km
+        </span>
+        <span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          65분
+        </span>
+      </div>
+      <div class="tags"><span class="tag green">무장애</span><span class="tag green">평지</span><span class="tag">화장실 3곳</span></div>
+    </div>
+  </section>
+
+  <section class="card place fade">
+    <div class="place-thumb drive">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
+    </div>
+    <div class="place-info">
+      <b>경포호 - 주문진 해안</b>
+      <div class="place-meta">
+        <span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          왕복 1시간 20분
+        </span>
+        <span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          정차 3곳
+        </span>
+      </div>
+      <div class="tags"><span class="tag green">티맵 검증</span><span class="tag">휴게시설 확인</span></div>
+    </div>
+  </section>
+
+  <!-- 인프라 아이콘 카드 -->
+  <div class="sec-title fade">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+    내 주변 안심 인프라
+  </div>
+  <section class="infra-grid fade">
+    <div class="card infra">
+      <div class="ic r">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v4M14 14h-4M14 18h-4M14 8h-4"/><path d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h2"/><path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18"/></svg>
+      </div>
+      <b>강릉아산병원<br>응급의료센터</b>
+      <div class="infra-meta"><span class="tag">7.2km</span><span class="tag green">24시간</span></div>
+    </div>
+    <div class="card infra">
+      <div class="ic g">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
+      </div>
+      <b>참사랑약국</b>
+      <div class="infra-meta"><span class="tag">1.1km</span><span class="tag green">24시간</span></div>
+    </div>
+    <div class="card infra">
+      <div class="ic b">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
+      </div>
+      <b>공중화장실 14곳</b>
+      <div class="infra-meta"><span class="tag">반경 5km</span><span class="tag">코스 표시</span></div>
+    </div>
+    <div class="card infra">
+      <div class="ic y">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10v.2A3 3 0 0 1 8.9 16v0H5v0h0a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"/><path d="M7 16v6M13 19v3M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/></svg>
+      </div>
+      <b>경포호수공원</b>
+      <div class="infra-meta"><span class="tag">0.8km</span><span class="tag green">무장애</span></div>
+    </div>
+  </section>
+
+  <!-- 컴포넌트 프리뷰 -->
+  <div class="sec-title fade">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+    컴포넌트 시스템
+  </div>
+
+  <section class="card fade">
+    <p style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:12px">Chip - 선택 / 기본 / Hover</p>
+    <div class="chips" style="margin-bottom:22px">
+      <button class="chip on">당뇨</button>
+      <button class="chip">고혈압</button>
+      <button class="chip">신장질환</button>
+      <button class="chip">호흡기</button>
+    </div>
+    <p style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:12px">Button - Primary / Outline / Danger</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px">
+      <button class="btn primary">추천받기</button>
+      <button class="btn outline">지역 바꾸기</button>
+      <button class="btn danger">119 연결</button>
+    </div>
+    <p style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:12px">Input - 56px / Focus Primary</p>
+    <input class="input" placeholder="예: 홍길동">
+  </section>
+
+  <section class="card empty fade">
+    <div class="art">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    </div>
+    <b>조건에 맞는 여행을 찾고 있어요</b>
+    <span>건강 프로필에 딱 맞는 코스를 고르는 중이에요</span>
+    <div class="spinner"></div>
+  </section>
+
+  <section class="card fade" aria-hidden="true">
+    <p style="font-size:13px;font-weight:700;color:var(--muted);margin-bottom:14px">Skeleton Loading</p>
+    <div style="display:flex;gap:14px;align-items:center">
+      <div class="sk" style="width:84px;height:84px;border-radius:20px;flex-shrink:0"></div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:10px">
+        <div class="sk" style="height:16px;width:60%"></div>
+        <div class="sk" style="height:12px;width:85%"></div>
+        <div class="sk" style="height:12px;width:40%"></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">CareRoad 리디자인 목업 v2 · design.md 기준<br>Soft Green #1F8A70 · Pretendard · 24px Radius · 다크모드 자동 대응</p>
+</main>
+
+<!-- Floating Bottom Nav -->
+<nav class="bnav">
+  <button class="on"><span class="dot">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+  </span><span>홈</span></button>
+  <button><span class="dot">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+  </span><span>추천</span></button>
+  <button><span class="dot">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+  </span><span>맛집</span></button>
+  <button><span class="dot">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/><path d="M14 16v-2.38C14 11.5 12.97 10.5 13 8c.03-2.72 1.49-6 4.5-6C19.37 2 20 3.8 20 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/></svg>
+  </span><span>산책</span></button>
+  <button><span class="dot">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
+  </span><span>드라이브</span></button>
+</nav>
+
+<script>
+"use strict";
+/* Fade-up on scroll */
+const io = new IntersectionObserver((es) => {
+  es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("on"); io.unobserve(e.target); } });
+}, { threshold: 0.12 });
+document.querySelectorAll(".fade").forEach((el) => io.observe(el));
+
+/* Chip toggle */
+document.querySelectorAll(".chip").forEach((c) =>
+  c.addEventListener("click", () => c.classList.toggle("on")));
+
+/* Bottom nav active */
+const navBtns = document.querySelectorAll(".bnav button");
+navBtns.forEach((b) => b.addEventListener("click", () => {
+  navBtns.forEach((x) => x.classList.remove("on"));
+  b.classList.add("on");
+}));
+</script>
+</body>
+</html>
