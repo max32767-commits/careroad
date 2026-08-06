@@ -806,6 +806,9 @@ export default function CareRoadApp() {
   /* 마운트 후 예보 슬롯을 오늘 날짜 기준으로 재생성 */
   useEffect(() => { setFc(makeForecast()); }, []);
 
+  /* 화면 전환 시 스크롤 최상단으로 - 온보딩에서 내린 스크롤이 홈으로 이어지는 문제 방지 */
+  useEffect(() => { window.scrollTo(0, 0); }, [step, tab]);
+
   /* 실시간 예보: 단기(D+0~3) + 중기(D+4~10) 구간을 실데이터로 교체 */
   useEffect(() => {
     let alive = true;
