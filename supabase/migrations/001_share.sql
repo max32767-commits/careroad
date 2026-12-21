@@ -15,6 +15,7 @@ create table if not exists reports (
   sodium text check (sodium in ('낮음', '보통', '높음')),
   sugar text check (sugar in ('낮음', '보통', '높음')),
   value text,                        -- kind='feature' 전용 (배려 포인트 텍스트)
+  is_sample boolean not null default false, -- 데모 식당용 예시 데이터 (화면에 '예시 데이터' 표기)
   created_at timestamptz default now()
 );
 

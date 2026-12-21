@@ -45,7 +45,10 @@ export async function GET(request) {
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => b.count - a.count);
 
-    return Response.json({ ok: true, total: rows.length, menus, features });
+    /* 데모 식당에 넣어둔 예시 데이터(is_sample) 포함 여부 - 화면에서 '예시 데이터'로 구분 표기 */
+    const sample = rows.some((r) => r.is_sample);
+
+    return Response.json({ ok: true, total: rows.length, menus, features, sample });
   } catch (e) {
     return Response.json({ ok: false, reason: e.message === "no-supabase" ? "no-supabase" : "fetch-failed" });
   }

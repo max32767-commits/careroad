@@ -1888,6 +1888,11 @@ export default function CareRoadApp() {
                           <div style={{ marginTop: 12 }}>
                             <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>
                               🤝 이웃이 공유한 안심정보 <span style={{ color: C.muted, fontWeight: 700 }}>{shareMap[shareId(r)].total}건</span>
+                              {shareMap[shareId(r)].sample && (
+                                <span style={{ fontSize: 10, fontWeight: 800, borderRadius: 6, padding: "2px 6px", marginLeft: 6, color: C.warn, background: "#FEF5E7" }}>
+                                  예시 데이터
+                                </span>
+                              )}
                             </div>
                             <div className="flex flex-col gap-2">
                               {shareMap[shareId(r)].menus.map((m) => {
@@ -1927,7 +1932,9 @@ export default function CareRoadApp() {
                               </div>
                             )}
                             <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6 }}>
-                              이용자 공유 정보예요. 같은 정보가 2건 이상 모이면 교차 확인 표시가 붙고, 안심점수에는 검증 후 반영돼요.
+                              {shareMap[shareId(r)].sample
+                                ? "데모 지역 체험용 예시 데이터가 포함돼 있어요. 실제 이용자 제보가 아니니 방문 전 식당에 직접 확인해 주세요."
+                                : "이용자 공유 정보예요. 같은 정보가 2건 이상 모이면 교차 확인 표시가 붙고, 안심점수에는 검증 후 반영돼요."}
                             </div>
                           </div>
                         )}
