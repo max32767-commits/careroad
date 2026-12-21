@@ -96,6 +96,12 @@ export async function GET(request) {
       `https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList` +
       `?serviceKey=${key}&pageNo=1&numOfRows=1&_type=json` +
       `&xPos=${lon}&yPos=${lat}&radius=10000&dgsbjtCd=01`;
+    if (searchParams.get("debug") === "1") {
+      /* 임시 진단: 상위 API 상태만 노출 (키·개인정보 없음) */
+      const r = await fetch(url, { cache: "no-store" });
+      const t = await r.text();
+      return Response.json({ debug: "hosp", status: r.status, head: t.replace(key, "***").slice(0, 400) });
+    }
     const items = await fetchItems(url);
     const it = items[0];
     if (it && it.yadmNm) {
