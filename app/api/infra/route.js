@@ -5,6 +5,7 @@
 export const dynamic = "force-dynamic";
 
 import { svcKey } from "@/lib/apiKey";
+import { unstable_cache } from "next/cache";
 
 /* 간단 XML <item> 파서 (외부 라이브러리 없이) */
 function xmlItems(xml) {
@@ -55,6 +56,10 @@ async function fetchItems(url) {
   }
 }
 
+/* 성공한 조회 결과만 30분 캐시 (throw된 실패는 캐시되지 않음)
+   -> 상위 서버가 잠시 느려져도 직전 성공 데이터로 응답 */
+const cachedItems = unstable_cache((url) => fetchItems(url), ["infra-items"], { revalidate: 1800 });
+
 /* 하버사인 거리 (km) */
 function distKm(lat1, lon1, lat2, lon2) {
   const R = 6371, rad = Math.PI / 180;
@@ -89,7 +94,7 @@ export async function GET(request) {
     `&xPos=${lon}&yPos=${lat}&radius=10000&dgsbjtCd=01`;
 
   /* 세 API를 동시에 호출 - 하나가 느리거나 실패해도 나머지는 그대로 응답 */
-  const [pharm, er, hosp] = await Promise.allSettled([fetchItems(pharmUrl), fetchItems(erUrl), fetchItems(hospUrl)]);
+  const [pharm, er, hosp] = await Promise.allSettled([cachedItems(pharmUrl), cachedItems(erUrl), cachedItems(hospUrl)]);
 
   /* 1) 심평원 약국: 좌표 반경 5km (distance는 미터 단위로 반환됨) */
   if (pharm.status === "fulfilled") {
