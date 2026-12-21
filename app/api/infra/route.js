@@ -1,8 +1,8 @@
 /* 안심 인프라 프록시: 심평원(병원·약국) + E-Gen(응급의료기관)
-   - 좌표 반경 기반 조회, 30분 캐시
+   - 좌표 반경 기반 조회, 전부 성공한 응답만 30분 캐시 (Cache-Control)
    - 일부 API는 XML만 지원 -> JSON 시도 후 XML 폴백 파싱
    - 실패 시 { ok:false } -> 클라이언트는 안내 문구 표시 */
-export const revalidate = 1800;
+export const dynamic = "force-dynamic";
 
 import { svcKey } from "@/lib/apiKey";
 
@@ -21,17 +21,37 @@ function xmlItems(xml) {
   return items;
 }
 
-/* JSON 우선, 실패 시 XML 폴백으로 item 배열 추출 */
-async function fetchItems(url) {
-  const res = await fetch(url, { next: { revalidate: 1800 } });
+/* JSON 우선, 실패 시 XML 폴백으로 item 배열 추출
+   - 상위 API가 느리거나 멈추면 전체 응답이 같이 멈추므로 4초 타임아웃 (재시도 포함 최대 8초)
+   - data.go.kr은 장애 시에도 HTTP 200 + resultCode 오류를 주므로 오류로 판정해 throw
+     (예: 심평원 resultCode 99 "ResourceLimitException" - 상위 서버 과부하)
+   - 오류 응답이 30분 캐시에 박히지 않도록 상위 호출은 no-store, 캐시는 최종 응답 헤더로 제어 */
+async function fetchItemsOnce(url) {
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(4000) });
   const text = await res.text();
+  if (!res.ok) throw new Error("http-" + res.status);
   try {
     const json = JSON.parse(text);
+    const code = json?.response?.header?.resultCode;
+    if (code != null && Number(code) !== 0) throw new Error("upstream-" + code);
     let items = json?.response?.body?.items?.item || [];
     if (!Array.isArray(items)) items = [items];
     return items.filter(Boolean);
-  } catch (_) {
+  } catch (e) {
+    if (String(e.message).startsWith("upstream-")) throw e;
+    const code = (text.match(/<resultCode>\s*([^<]*)<\/resultCode>/) || [])[1];
+    if (code != null && Number(code) !== 0) throw new Error("upstream-" + code);
+    if (/<(errMsg|returnAuthMsg)>/.test(text)) throw new Error("upstream-error");
     return xmlItems(text);
+  }
+}
+
+/* 일시 장애 대비 1회 재시도 */
+async function fetchItems(url) {
+  try {
+    return await fetchItemsOnce(url);
+  } catch (_) {
+    return await fetchItemsOnce(url);
   }
 }
 
@@ -56,29 +76,35 @@ export async function GET(request) {
 
   const infra = { pharmacies: [], er: null, dialysis: null, toilets: null };
 
+  const pharmUrl =
+    `https://apis.data.go.kr/B551182/pharmacyInfoService/getParmacyBasisList` +
+    `?serviceKey=${key}&pageNo=1&numOfRows=3&_type=json` +
+    `&xPos=${lon}&yPos=${lat}&radius=5000`;
+  const erUrl =
+    `https://apis.data.go.kr/B552657/ErmctInfoInqireService/getEgytLcinfoInqire` +
+    `?serviceKey=${key}&pageNo=1&numOfRows=1&WGS84_LON=${lon}&WGS84_LAT=${lat}`;
+  const hospUrl =
+    `https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList` +
+    `?serviceKey=${key}&pageNo=1&numOfRows=1&_type=json` +
+    `&xPos=${lon}&yPos=${lat}&radius=10000&dgsbjtCd=01`;
+
+  /* 세 API를 동시에 호출 - 하나가 느리거나 실패해도 나머지는 그대로 응답 */
+  const [pharm, er, hosp] = await Promise.allSettled([fetchItems(pharmUrl), fetchItems(erUrl), fetchItems(hospUrl)]);
+
   /* 1) 심평원 약국: 좌표 반경 5km (distance는 미터 단위로 반환됨) */
-  try {
-    const url =
-      `https://apis.data.go.kr/B551182/pharmacyInfoService/getParmacyBasisList` +
-      `?serviceKey=${key}&pageNo=1&numOfRows=3&_type=json` +
-      `&xPos=${lon}&yPos=${lat}&radius=5000`;
-    const items = await fetchItems(url);
-    infra.pharmacies = items.slice(0, 2).map((it) => ({
+  if (pharm.status === "fulfilled") {
+    infra.pharmacies = pharm.value.slice(0, 2).map((it) => ({
       name: it.yadmNm,
       dist: it.distance != null ? fmtDist(Number(it.distance) / 1000) : fmtDist(distKm(lat, lon, Number(it.YPos), Number(it.XPos))),
       tel: it.telno || null,
       open: null, /* 심평원 기본목록엔 운영시간 없음 - UI에서 '전화 확인' 표시 */
       night: false,
     })).filter((p) => p.name);
-  } catch (_) {}
+  }
 
   /* 2) E-Gen 응급의료기관: 위치기반 조회 (XML) */
-  try {
-    const url =
-      `https://apis.data.go.kr/B552657/ErmctInfoInqireService/getEgytLcinfoInqire` +
-      `?serviceKey=${key}&pageNo=1&numOfRows=1&WGS84_LON=${lon}&WGS84_LAT=${lat}`;
-    const items = await fetchItems(url);
-    const it = items[0];
+  if (er.status === "fulfilled") {
+    const it = er.value[0];
     if (it && it.dutyName) {
       const eLat = Number(it.wgs84Lat || it.latitude), eLon = Number(it.wgs84Lon || it.longitude);
       infra.er = {
@@ -88,22 +114,11 @@ export async function GET(request) {
         open: "24시간",
       };
     }
-  } catch (_) {}
+  }
 
   /* 3) 심평원 병원(내과) - 인공신장실 안내용. 보유 여부는 별도 데이터가 없어 전화 확인 안내 */
-  try {
-    const url =
-      `https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList` +
-      `?serviceKey=${key}&pageNo=1&numOfRows=1&_type=json` +
-      `&xPos=${lon}&yPos=${lat}&radius=10000&dgsbjtCd=01`;
-    if (searchParams.get("debug") === "1") {
-      /* 임시 진단: 상위 API 상태만 노출 (키·개인정보 없음) */
-      const r = await fetch(url, { cache: "no-store" });
-      const t = await r.text();
-      return Response.json({ debug: "hosp", status: r.status, head: t.replace(key, "***").slice(0, 400) });
-    }
-    const items = await fetchItems(url);
-    const it = items[0];
+  if (hosp.status === "fulfilled") {
+    const it = hosp.value[0];
     if (it && it.yadmNm) {
       infra.dialysis = {
         name: it.yadmNm,
@@ -112,8 +127,14 @@ export async function GET(request) {
         open: "내과 · 인공신장실 보유 여부 전화 확인",
       };
     }
-  } catch (_) {}
+  }
 
   const ok = infra.pharmacies.length > 0 || infra.er != null;
-  return Response.json(ok ? { ok: true, infra } : { ok: false, reason: "empty" });
+  /* 세 API 모두 성공한 응답만 30분 캐시, 일부 실패 시 1분 뒤 재조회 (실패가 캐시에 남지 않게) */
+  const allOk = [pharm, er, hosp].every((r) => r.status === "fulfilled");
+  const failed = [pharm, er, hosp].map((r, i) => (r.status === "rejected" ? ["pharmacy", "er", "hospital"][i] + ":" + r.reason?.message : null)).filter(Boolean);
+  return Response.json(
+    ok ? { ok: true, infra, ...(failed.length ? { failed } : {}) } : { ok: false, reason: "empty", failed },
+    { headers: { "Cache-Control": allOk ? "public, s-maxage=1800, stale-while-revalidate=600" : "public, s-maxage=60" } }
+  );
 }
