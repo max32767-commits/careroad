@@ -29,7 +29,7 @@ bash deploy.sh               # 키 반영 재배포
 ## 3. 구조
 
 - `components/CareRoadApp.jsx` — 앱 전체 (5탭 + 온보딩 + SOS + 지역/뽑기). UI 정답지.
-- `app/api/live/route.js` — 기상청 단기예보 + 에어코리아 프록시 (30분 캐시, 실패 시 데모 유지)
+- `app/api/live/route.js` — 기상청 단기예보 + 에어코리아 프록시 (30분 캐시, 못 받은 날은 "예보 준비 중" 표시)
 - `lib/grid.js` — 위경도 → 기상청 격자(nx, ny) 변환
 - `CLAUDE.md` — 이후 개발 스펙 (Claude Code에서 "CLAUDE.md 읽고 P2부터 진행해줘")
 

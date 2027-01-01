@@ -320,53 +320,33 @@ const TONE = {
   primary: { fg: "#2E6FD8", bg: "#EDF3FC" }, /* 비 예보 전용 블루 */
 };
 
-/* 날짜별 예보 목업 - 실서비스 3단계 예보 체계:
+/* 날짜별 예보 슬롯 - 3단계 예보 체계:
    [단기] D+0~3 : 기상청 단기예보 (시간 단위, 신뢰도 높음)
-   [중기] D+4~10: 기상청 중기육상·중기기온예보 (오전/오후 단위)
-   [평년] D+11~ : 기후 평년값 기반 잠정 일정 → 출발 3일 전 단기예보로 자동 재구성 */
-const FORECAST = [
-  { label: "오늘", date: "7.17 금", w: "sunny", tier: "short" },
-  { label: "내일", date: "7.18 토", w: "rain", tier: "short" },
-  { label: "모레", date: "7.19 일", w: "heat", tier: "short" },
-  { label: "", date: "7.20 월", w: "dust", tier: "short" },
-  { label: "", date: "7.21 화", w: "sunny", tier: "mid" },
-  { label: "", date: "7.22 수", w: "rain", tier: "mid" },
-  { label: "", date: "7.23 목", w: "sunny", tier: "mid" },
-  { label: "", date: "7.24 금", w: "sunny", tier: "mid" },
-  { label: "", date: "7.25 토", w: "rain", tier: "mid" },
-  { label: "", date: "7.26 일", w: "heat", tier: "mid" },
-  { label: "", date: "7.27 월", w: "sunny", tier: "avg" },
-  { label: "", date: "7.28 화", w: "sunny", tier: "avg" },
-  { label: "", date: "7.29 수", w: "sunny", tier: "avg" },
-  { label: "", date: "7.30 목", w: "sunny", tier: "avg" },
-];
-
-/* 오늘 기준 14일 예보 슬롯 동적 생성
-   - 시나리오는 데모 패턴으로 시작 -> /api/live가 단기(D+0~3)·중기(D+4~10)를 실데이터로 교체
-   - 마운트 후 적용 (SSR 정적 프리렌더와의 하이드레이션 불일치 방지) */
-const DEMO_WX_PATTERN = ["sunny", "rain", "heat", "dust", "sunny", "rain", "sunny", "sunny", "rain", "heat", "sunny", "sunny", "sunny", "sunny"];
-function makeForecast() {
+   [중기] D+4~10: 기상청 중기육상·중기기온예보
+   [예보 전] D+11~ : 맑은 날 기준 잠정 일정 → 출발 3일 전 단기예보로 자동 재구성
+   - ready: /api/live에서 실제 예보를 받은 날만 true. 아니면 '예보 준비 중'으로 표시하고
+     맑은 날 기준 잠정 일정을 짬 (예시 날씨를 실제 예보처럼 보이지 않게)
+   - base가 없으면 날짜 없이 생성 (SSR 정적 프리렌더와의 하이드레이션 불일치 방지, 마운트 후 오늘 기준으로 교체) */
+function makeForecast(base) {
   const names = ["일", "월", "화", "수", "목", "금", "토"];
-  const out = [];
-  for (let i = 0; i < 14; i++) {
-    const d = new Date(Date.now() + 9 * 3600 * 1000);
-    d.setUTCDate(d.getUTCDate() + i);
-    out.push({
+  return Array.from({ length: 14 }, (_, i) => {
+    const d = base && new Date(base + 9 * 3600 * 1000 + i * 24 * 3600 * 1000);
+    return {
       label: i === 0 ? "오늘" : i === 1 ? "내일" : i === 2 ? "모레" : "",
-      date: d.getUTCMonth() + 1 + "." + d.getUTCDate() + " " + names[d.getUTCDay()],
-      w: DEMO_WX_PATTERN[i] || "sunny",
+      date: d ? d.getUTCMonth() + 1 + "." + d.getUTCDate() + " " + names[d.getUTCDay()] : i < 3 ? "" : "D+" + i,
+      w: "sunny",
       tier: i <= 3 ? "short" : i <= 10 ? "mid" : "avg",
       temp: null,
-    });
-  }
-  return out;
+      ready: false,
+    };
+  });
 }
 
 /* 예보 단계별 신뢰도 표시 */
 const TIER_INFO = {
   short: { name: "단기예보", conf: "신뢰도 높음", fg: "#1F8A70", bg: "#F0F7F4" },
   mid: { name: "중기예보", conf: "신뢰도 보통 · 출발 3일 전 자동 재확인", fg: "#F59E0B", bg: "#FEF5E7" },
-  avg: { name: "평년 기후 기반", conf: "잠정 일정 · 예보 확정 시 자동 갱신", fg: "#6B7280", bg: "#F1F2F0" },
+  avg: { name: "예보 전", conf: "잠정 일정 · 예보 확정 시 자동 갱신", fg: "#6B7280", bg: "#F1F2F0" },
 };
 
 /* 여행 뽑기 조합 이름 */
@@ -783,8 +763,7 @@ export default function CareRoadApp() {
   const [dayIdx, setDayIdx] = useState(0);
   const [drawing, setDrawing] = useState(false);
   const [comboName, setComboName] = useState(null);
-  const [fc, setFc] = useState(FORECAST);
-  const [liveWx, setLiveWx] = useState(false);
+  const [fc, setFc] = useState(() => makeForecast());
   const wKey = fc[dayIdx].w;
 
   const set = (k, v) => setProfile((p) => ({ ...p, [k]: v }));
@@ -803,16 +782,16 @@ export default function CareRoadApp() {
   const plan = useMemo(() => buildPlan(profile, scored, planSeed, wKey, profile.pace, data), [profile, scored, planSeed, wKey, data]);
   const wx = WEATHER[wKey];
   const wxToday = WEATHER[fc[0].w];
-
-  /* 마운트 후 예보 슬롯을 오늘 날짜 기준으로 재생성 */
-  useEffect(() => { setFc(makeForecast()); }, []);
+  const fcDay = fc[dayIdx];
 
   /* 화면 전환 시 스크롤 최상단으로 - 온보딩에서 내린 스크롤이 홈으로 이어지는 문제 방지 */
   useEffect(() => { window.scrollTo(0, 0); }, [step, tab]);
 
-  /* 실시간 예보: 단기(D+0~3) + 중기(D+4~10) 구간을 실데이터로 교체 */
+  /* 실시간 예보: 단기(D+0~3) + 중기(D+4~10) 중 실제로 받은 날만 채움
+     - 지역이 바뀌면 이전 지역 예보가 남지 않게 오늘 날짜 기준으로 다시 시작 */
   useEffect(() => {
     let alive = true;
+    setFc(makeForecast(Date.now()));
     const q = new URLSearchParams({
       region: region.name, lat: String(region.lat || ""), lon: String(region.lon || ""),
       sido: region.sido || "", areaCode: String(region.areaCode || ""), sigungu: region.name,
@@ -824,9 +803,8 @@ export default function CareRoadApp() {
         setFc((prev) => prev.map((slot, i) => {
           const day = d.days.find((x) => x.offset === i);
           if (!day || slot.tier === "avg") return slot;
-          return { ...slot, w: day.w, temp: day.temp || slot.temp };
+          return { ...slot, w: day.w, temp: day.temp || null, ready: true };
         }));
-        setLiveWx(true);
       })
       .catch(() => {});
     return () => { alive = false; };
@@ -1289,7 +1267,7 @@ export default function CareRoadApp() {
                 </span>
               )}
               <span className="flex items-center gap-1" style={{ fontSize: 12, fontWeight: 700, color: TONE[wxToday.tone].fg, background: TONE[wxToday.tone].bg, borderRadius: 999, padding: "5px 11px" }}>
-                {wxToday.emoji} 오늘 {wxToday.label} · 미세먼지 {wxToday.pm} · {fc[0].temp || wxToday.temp}
+                {fc[0].ready ? [wxToday.emoji + " 오늘 " + wxToday.label, "미세먼지 " + wxToday.pm, fc[0].temp].filter(Boolean).join(" · ") : "🌤 오늘 예보 준비 중"}
               </span>
             </div>
 
@@ -1530,8 +1508,8 @@ export default function CareRoadApp() {
             <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, margin: "0 2px 8px" }}>언제 떠나세요? 예보에 맞춰 일정을 짜드려요</div>
             <div className="flex gap-2 overflow-x-auto" style={{ paddingBottom: 12 }}>
               {fc.map((f, i) => (
-                <Chip key={f.date} active={dayIdx === i} onClick={() => setDayIdx(i)}>
-                  {f.label ? f.label + " " : ""}{f.date} {f.tier === "avg" ? "🌤?" : WEATHER[f.w].emoji}
+                <Chip key={i} active={dayIdx === i} onClick={() => setDayIdx(i)}>
+                  {f.label ? f.label + " " : ""}{f.date} {f.ready ? WEATHER[f.w].emoji : "🌤?"}
                 </Chip>
               ))}
             </div>
@@ -1547,31 +1525,33 @@ export default function CareRoadApp() {
             </div>
 
             {/* 선택 날짜의 예보 판단 (3단계 신뢰도) */}
-            <div style={{ background: fc[dayIdx].tier === "avg" ? TIER_INFO.avg.bg : TONE[wx.tone].bg, borderRadius: 16, padding: "13px 15px", marginBottom: 12 }}>
+            <div style={{ background: fcDay.ready ? TONE[wx.tone].bg : TIER_INFO.avg.bg, borderRadius: 16, padding: "13px 15px", marginBottom: 12 }}>
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5" style={{ fontSize: 13, fontWeight: 800, color: fc[dayIdx].tier === "avg" ? C.ink : TONE[wx.tone].fg }}>
-                  {fc[dayIdx].tier === "avg" ? "🌤" : wx.emoji} {fc[dayIdx].date}
-                  {fc[dayIdx].tier === "avg"
-                    ? " 예보 확정 전"
-                    : " " + wx.label + " · 미세먼지 " + wx.pm + " · " + (fc[dayIdx].temp || wx.temp)}
+                <div className="flex items-center gap-1.5" style={{ fontSize: 13, fontWeight: 800, color: fcDay.ready ? TONE[wx.tone].fg : C.ink }}>
+                  {/* 미세먼지는 실시간 측정값이라 단기 구간에만, 기온은 받은 값만 표시 */}
+                  {fcDay.ready
+                    ? [wx.emoji + " " + fcDay.date + " " + wx.label, fcDay.tier === "short" && "미세먼지 " + wx.pm, fcDay.temp].filter(Boolean).join(" · ")
+                    : "🌤 " + (fcDay.date || fcDay.label) + (fcDay.tier === "avg" ? " 예보 확정 전" : " 예보 준비 중")}
                 </div>
                 <span style={{
                   fontSize: 10, fontWeight: 800, borderRadius: 7, padding: "3px 7px", flexShrink: 0,
-                  color: TIER_INFO[fc[dayIdx].tier].fg, background: "#FFFFFF",
+                  color: fcDay.ready ? TIER_INFO[fcDay.tier].fg : TIER_INFO.avg.fg, background: "#FFFFFF",
                 }}>
-                  {TIER_INFO[fc[dayIdx].tier].name}
+                  {fcDay.ready ? TIER_INFO[fcDay.tier].name : TIER_INFO.avg.name}
                 </span>
               </div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, marginTop: 4, lineHeight: 1.5 }}>
-                {fc[dayIdx].tier === "avg"
-                  ? "7월 하순 평년 기후(맑음 우세) 기준으로 잠정 일정을 짰어요."
-                  : wx.banner + (wx.tip ? " · " + wx.tip : "") +
-                    (wKey === "dust" && profile.diseases.includes("resp") ? " · 🫁 호흡기 질환 등록자 - 이날 외출 비권고" : "")}
+                {fcDay.ready
+                  ? wx.banner + (wx.tip ? " · " + wx.tip : "") +
+                    (wKey === "dust" && profile.diseases.includes("resp") ? " · 🫁 호흡기 질환 등록자 - 이날 외출 비권고" : "")
+                  : fcDay.tier === "avg"
+                  ? "아직 예보가 나오지 않는 날이라, 맑은 날 기준으로 잠정 일정을 짰어요."
+                  : "기상청 예보를 아직 받지 못해, 맑은 날 기준으로 잠정 일정을 짰어요."}
               </div>
               <div style={{ fontSize: 10.5, color: C.muted, marginTop: 6 }}>
-                {TIER_INFO[fc[dayIdx].tier].conf}{liveWx && fc[dayIdx].tier !== "avg" ? " · 기상청 실시간 연동됨" : ""}
+                {fcDay.ready ? TIER_INFO[fcDay.tier].conf + " · 기상청 실시간 연동됨" : TIER_INFO.avg.conf}
               </div>
-              {fc[dayIdx].tier !== "short" && (
+              {fcDay.tier !== "short" && (
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: C.primary, background: "#FFFFFF", borderRadius: 10, padding: "7px 10px", marginTop: 8 }}>
                   🔔 출발 3일 전 단기예보가 나오면 일정을 다시 짜서 알려드려요
                 </div>
