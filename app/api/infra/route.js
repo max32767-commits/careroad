@@ -1,5 +1,6 @@
 /* 안심 인프라 프록시: 심평원(병원·약국) + E-Gen(응급의료기관)
    - 좌표 반경 기반 조회, 전부 성공한 응답만 30분 캐시 (Cache-Control)
+   - 심평원 병원 조회가 늦거나 실패하면 카카오 로컬(무료 쿼터)로 대체 (KAKAO_REST_KEY 없으면 건너뜀)
    - 일부 API는 XML만 지원 -> JSON 시도 후 XML 폴백 파싱
    - 실패 시 { ok:false } -> 클라이언트는 안내 문구 표시 */
 export const dynamic = "force-dynamic";
@@ -70,6 +71,72 @@ function distKm(lat1, lon1, lat2, lon2) {
 
 const fmtDist = (km) => (km == null || Number.isNaN(km) ? null : km < 10 ? `${km.toFixed(1)}km` : `${Math.round(km)}km`);
 
+/* 카카오 로컬 키워드 검색: 병원(HP8)만, 가까운 순. 실패하면 null */
+async function kakaoHospital(query, lat, lon, radius) {
+  const kakaoKey = process.env.KAKAO_REST_KEY;
+  if (!kakaoKey) return null;
+  try {
+    const res = await fetch(
+      "https://dapi.kakao.com/v2/local/search/keyword.json?query=" + encodeURIComponent(query) +
+      `&category_group_code=HP8&x=${lon}&y=${lat}&radius=${radius}&sort=distance&size=15`,
+      { headers: { Authorization: "KakaoAK " + kakaoKey }, cache: "no-store", signal: AbortSignal.timeout(2000) }
+    );
+    if (!res.ok) return null;
+    const docs = (await res.json())?.documents || [];
+    return docs.find((d) => d.place_name && !d.place_name.includes("동물") && !/동물|치과|한의|한방/.test(d.category_name || "")) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/* 심평원 대체: '투석' 검색(20km)을 먼저 쓰고, 없으면 심평원과 같은 조건의 내과(10km)
+   - 검색어로 찾은 것이라 투석 가능 여부는 여기서도 전화 확인 안내 */
+async function kakaoDialysis(lat, lon) {
+  const [dial, internal] = await Promise.all([
+    kakaoHospital("투석", lat, lon, 20000),
+    kakaoHospital("내과", lat, lon, 10000),
+  ]);
+  const d = dial || internal;
+  if (!d) return null;
+  return {
+    name: d.place_name,
+    dist: d.distance ? fmtDist(Number(d.distance) / 1000) : fmtDist(distKm(lat, lon, Number(d.y), Number(d.x))),
+    tel: d.phone || null,
+    open: dial ? "투석 검색 결과 · 투석 가능 여부 전화 확인" : "내과 · 인공신장실 보유 여부 전화 확인",
+    source: "kakao",
+  };
+}
+
+/* 심평원 병원(내과) - 인공신장실 안내용. 보유 여부는 별도 데이터가 없어 전화 확인 안내 */
+async function hiraDialysis(url, lat, lon) {
+  const it = (await cachedItems(url))[0];
+  if (!it || !it.yadmNm) return null;
+  return {
+    name: it.yadmNm,
+    dist: it.distance != null ? fmtDist(Number(it.distance) / 1000) : fmtDist(distKm(lat, lon, Number(it.YPos), Number(it.XPos))),
+    tel: it.telno || null,
+    open: "내과 · 인공신장실 보유 여부 전화 확인",
+  };
+}
+
+/* 심평원이 첫 시도(4초) 안에 답하면 그 결과, 늦거나 실패하거나 비면 카카오로 대체
+   - 카카오에도 없으면 심평원 재시도 결과까지 기다림 (이전과 같은 최대 8초)
+   - error: 심평원을 못 쓴 이유. 있으면 응답을 1분만 캐시해 곧 심평원을 다시 조회 */
+const HIRA_WAIT_MS = 4200;
+async function findDialysis(url, lat, lon) {
+  const hira = hiraDialysis(url, lat, lon).then(
+    (value) => ({ value, error: null }),
+    (e) => ({ value: null, error: e?.message || "error" })
+  );
+  let timer;
+  const late = new Promise((done) => { timer = setTimeout(() => done({ value: null, error: "slow" }), HIRA_WAIT_MS); });
+  const first = await Promise.race([hira, late]);
+  clearTimeout(timer);
+  if (first.value) return first;
+  const value = await kakaoDialysis(lat, lon);
+  return value ? { value, error: first.error } : hira;
+}
+
 export async function GET(request) {
   const key = svcKey(process.env.HIRA_KEY || process.env.EGEN_KEY || process.env.DATA_GO_KEY);
   if (!key) return Response.json({ ok: false, reason: "no-key" });
@@ -94,7 +161,7 @@ export async function GET(request) {
     `&xPos=${lon}&yPos=${lat}&radius=10000&dgsbjtCd=01`;
 
   /* 세 API를 동시에 호출 - 하나가 느리거나 실패해도 나머지는 그대로 응답 */
-  const [pharm, er, hosp] = await Promise.allSettled([cachedItems(pharmUrl), cachedItems(erUrl), cachedItems(hospUrl)]);
+  const [pharm, er, hosp] = await Promise.allSettled([cachedItems(pharmUrl), cachedItems(erUrl), findDialysis(hospUrl, lat, lon)]);
 
   /* 1) 심평원 약국: 좌표 반경 5km (distance는 미터 단위로 반환됨) */
   if (pharm.status === "fulfilled") {
@@ -121,23 +188,18 @@ export async function GET(request) {
     }
   }
 
-  /* 3) 심평원 병원(내과) - 인공신장실 안내용. 보유 여부는 별도 데이터가 없어 전화 확인 안내 */
-  if (hosp.status === "fulfilled") {
-    const it = hosp.value[0];
-    if (it && it.yadmNm) {
-      infra.dialysis = {
-        name: it.yadmNm,
-        dist: it.distance != null ? fmtDist(Number(it.distance) / 1000) : fmtDist(distKm(lat, lon, Number(it.YPos), Number(it.XPos))),
-        tel: it.telno || null,
-        open: "내과 · 인공신장실 보유 여부 전화 확인",
-      };
-    }
-  }
+  /* 3) 병원(내과·투석): 심평원 우선, 안 되면 카카오 */
+  const hospital = hosp.status === "fulfilled" ? hosp.value : { value: null, error: hosp.reason?.message || "error" };
+  infra.dialysis = hospital.value;
 
   const ok = infra.pharmacies.length > 0 || infra.er != null;
   /* 세 API 모두 성공한 응답만 30분 캐시, 일부 실패 시 1분 뒤 재조회 (실패가 캐시에 남지 않게) */
-  const allOk = [pharm, er, hosp].every((r) => r.status === "fulfilled");
-  const failed = [pharm, er, hosp].map((r, i) => (r.status === "rejected" ? ["pharmacy", "er", "hospital"][i] + ":" + r.reason?.message : null)).filter(Boolean);
+  const failed = [
+    pharm.status === "rejected" && "pharmacy:" + pharm.reason?.message,
+    er.status === "rejected" && "er:" + er.reason?.message,
+    hospital.error && "hospital:" + hospital.error,
+  ].filter(Boolean);
+  const allOk = failed.length === 0;
   return Response.json(
     ok ? { ok: true, infra, ...(failed.length ? { failed } : {}) } : { ok: false, reason: "empty", failed },
     { headers: { "Cache-Control": allOk ? "public, s-maxage=1800, stale-while-revalidate=600" : "public, s-maxage=60" } }

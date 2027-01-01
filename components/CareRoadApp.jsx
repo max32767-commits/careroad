@@ -1509,7 +1509,7 @@ export default function CareRoadApp() {
               </div>
               )}
               <div style={{ fontSize: 10.5, color: C.muted, marginTop: 8 }}>
-                심평원 병원·약국 / E-Gen 응급의료 / 공중화장실 표준데이터 (전부 무료)
+                심평원 병원·약국 / E-Gen 응급의료 / 공중화장실 표준데이터{profile.diseases.includes("kidney") && data.infra.dialysis?.source === "kakao" ? " / 카카오맵 병원 검색" : ""} (전부 무료)
               </div>
             </Card>
             )}
