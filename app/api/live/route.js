@@ -1,9 +1,9 @@
 import { toGrid, REGION_GEO } from "@/lib/grid";
 import { SIDO_INFO, midRegionOf } from "@/lib/regions";
 import { svcKey } from "@/lib/apiKey";
-import { midForecast } from "@/lib/midForecast";
+import { midForecast, wetKind } from "@/lib/midForecast";
 
-// 기상청 단기예보(D+0~3) + 중기예보(D+4~10) + 에어코리아 -> 시나리오(sunny/rain/heat/dust) 매핑
+// 기상청 단기예보(D+0~3) + 중기예보(D+4~10) + 에어코리아 -> 시나리오(sunny/rain/snow/sleet/heat/dust) 매핑
 // 키가 없거나 호출 실패 시 { ok:false } 반환 -> 클라이언트는 '예보 준비 중' 표시 (예시 날씨를 쓰지 않음)
 export const revalidate = 1800; // 30분 캐시
 
@@ -20,9 +20,11 @@ function baseDate() {
   return ymd(now);
 }
 
-function scenarioOf(pty, tmp, pmBad) {
+/* PTY(강수형태): 0 없음 · 1 비 · 2 비/눈 · 3 눈 · 4 소나기. ptys: 그날 시간대별 값 모음 */
+function scenarioOf(ptys, tmp, pmBad) {
   if (pmBad) return "dust";
-  if (pty > 0) return "rain";
+  const wet = wetKind([1, 2, 4].some((v) => ptys.has(v)), [2, 3].some((v) => ptys.has(v)));
+  if (wet) return wet;
   if (tmp >= 33) return "heat";
   return "sunny";
 }
@@ -46,7 +48,7 @@ export async function GET(request) {
   const { nx, ny } = toGrid(lat, lon);
 
   try {
-    // 1) 단기예보 (D+0~3): 일별 PTY 최대값, TMP 최대값 집계
+    // 1) 단기예보 (D+0~3): 일별 PTY 종류, TMP 최대값 집계
     const fcstUrl =
       `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst` +
       `?serviceKey=${key}&numOfRows=900&pageNo=1&dataType=JSON` +
@@ -58,8 +60,8 @@ export async function GET(request) {
     const byDate = {};
     for (const it of items) {
       const d = it.fcstDate;
-      byDate[d] = byDate[d] || { pty: 0, tmp: -99 };
-      if (it.category === "PTY") byDate[d].pty = Math.max(byDate[d].pty, Number(it.fcstValue) || 0);
+      byDate[d] = byDate[d] || { ptys: new Set(), tmp: -99 };
+      if (it.category === "PTY") byDate[d].ptys.add(Number(it.fcstValue) || 0);
       if (it.category === "TMP") byDate[d].tmp = Math.max(byDate[d].tmp, Number(it.fcstValue) || -99);
     }
 
@@ -82,7 +84,7 @@ export async function GET(request) {
       offset: i,
       tier: "short",
       date: `${Number(d.slice(4, 6))}.${Number(d.slice(6, 8))}`,
-      w: scenarioOf(byDate[d].pty, byDate[d].tmp, pmBad),
+      w: scenarioOf(byDate[d].ptys, byDate[d].tmp, pmBad),
       temp: byDate[d].tmp > -99 ? `${byDate[d].tmp}°` : null,
     }));
 

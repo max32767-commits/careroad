@@ -302,6 +302,8 @@ const MEDS = {
 const WEATHER = {
   sunny: { label: "맑음", emoji: "☀️", temp: "24°", pm: "좋음", outdoor: "all", tone: "safe", banner: "야외 활동 좋은 날이에요", tip: null },
   rain: { label: "비", emoji: "🌧️", temp: "21°", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길 낙상 주의 - 실내 위주 동선" },
+  snow: { label: "눈", emoji: "🌨️", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "❄️ 눈길·빙판길 낙상 주의 - 실내 위주 동선" },
+  sleet: { label: "비/눈", emoji: "🌨️", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길·빙판길 낙상 주의 - 실내 위주 동선" },
   dust: { label: "미세먼지 나쁨", emoji: "😷", temp: "23°", pm: "나쁨", outdoor: "none", tone: "danger", banner: "호흡기 보호를 위해 실내 코스로 바꿨어요", tip: "😷 심혈관·호흡기 질환자는 외출 자제 권고" },
   heat: { label: "폭염", emoji: "🥵", temp: "34°", pm: "보통", outdoor: "morning", tone: "warn", banner: "한낮 야외 활동을 피하도록 조정했어요", tip: "🥤 당뇨 환자 탈수 주의 - 수분 자주 보충" },
 };
@@ -577,6 +579,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const pharNote = phar[0] ? " · 경로에 " + phar[0].name : "";
   const driveNote =
     wKey === "rain" ? "🌧️ 우천엔 차량 이동이 안전해요" + pharNote
+    : wKey === "snow" || wKey === "sleet" ? "🌨️ 출발 전 도로 결빙 확인 - 무리한 운전은 피하세요" + pharNote
     : wKey === "heat" ? "❄️ 냉방 이동 - 차에서 수분 보충" + pharNote
     : phar[0] ? "💊 경로에 " + phar[0].name + " (" + phar[0].dist + ")" : null;
 
@@ -838,7 +841,7 @@ export default function CareRoadApp() {
     j(base + "&contentTypeId=14&numOfRows=8").then((culture) => {
       if (!alive) return;
       const indoor = (culture && culture.ok ? culture.list : []).slice(0, 5).map((it) => ({
-        name: it.name, emoji: "🏛️", sub: "실내 문화시설 · 우천 대체 코스",
+        name: it.name, emoji: "🏛️", sub: "실내 문화시설 · 비·눈 대체 코스",
       }));
       setLiveData((p) => ({ ...p, indoor }));
     });
