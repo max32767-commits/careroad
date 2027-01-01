@@ -1496,7 +1496,7 @@ export default function CareRoadApp() {
                     <span style={{ fontSize: 14, fontWeight: 700 }}>{data.infra.dialysis.name}</span>
                     <span style={{ fontSize: 12, color: C.muted, marginLeft: 6 }}>{data.infra.dialysis.dist}</span>
                   </div>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: C.primary, background: "#EAF3FF", borderRadius: 8, padding: "4px 8px" }}>{region.demo ? "여행투석" : "전화 확인"}</span>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: C.primary, background: "#EAF3FF", borderRadius: 8, padding: "4px 8px", whiteSpace: "nowrap", flexShrink: 0 }}>{region.demo ? "여행투석" : "투석 여부 전화 확인"}</span>
                 </div>
               )}
               {data.infra.toilets != null && (
