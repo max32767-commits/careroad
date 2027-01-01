@@ -576,6 +576,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const indoorA = data.indoor.length ? data.indoor[seed % data.indoor.length] : null;
   const indoorB = data.indoor.length ? data.indoor[(seed + 1) % data.indoor.length] : null;
   const phar = (data.infra && data.infra.pharmacies) || [];
+  const nightPhar = phar.find((p) => p.night && p.open === "24시간"); /* 실데이터엔 운영시간이 없어 24시간으로 안내하지 않음 */
 
   /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 (해당 데이터 없으면 슬롯 생략)
      실데이터 코스는 거리·시간이 없을 수 있어 있는 값만 이어붙임 */
@@ -608,7 +609,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
       : { time: "14:30", emoji: "😌", title: "오후 휴식", sub: "숙소 또는 가까운 카페에서 휴식", note: "오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" },
     drive && { time: "15:30", emoji: drive.emoji, title: "드라이브 · " + drive.name, sub: drive.time + " · " + drive.stops.join(" → "), note: driveNote, bg: "#EAF3FF" },
     { time: "17:40", emoji: "🍚", title: "저녁 · " + dinner.name, sub: dinner.area + " · 안심점수 " + dinner.safety.score + "점", note: "🚦 저녁 피크 전 입장 - 대기 부담 낮음", bg: "#FFF4E8" },
-    { time: "19:30", emoji: "🌙", title: "복귀 및 휴식", sub: "하루 이동 총 2~3곳 - 무리 없는 페이스 완료", note: phar[1] ? "💊 야간 " + phar[1].name + " 24시간 운영" : null, bg: "#F2F4F8" },
+    { time: "19:30", emoji: "🌙", title: "복귀 및 휴식", sub: "하루 이동 총 2~3곳 - 무리 없는 페이스 완료", note: nightPhar ? "💊 야간 " + nightPhar.name + " 24시간 운영" : phar[0] ? "💊 가까운 약국 " + phar[0].name + " · 운영시간 전화 확인" : null, bg: "#F2F4F8" },
   ].filter(Boolean);
   /* 여행 스타일별 페이스 조정 */
   if (pace === "loose") {
