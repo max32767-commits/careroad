@@ -1,11 +1,23 @@
 import { svcKey } from "@/lib/apiKey";
+import { ldongQuery } from "@/lib/regions";
 
 /* TourAPI(KorService2) areaBasedList2 프록시
    - contentTypeId=39(음식점) / 14(문화시설·실내코스) 등
    - 30분 캐시, 실패 시 { ok:false } -> 클라이언트는 데모/빈 상태 유지 */
 export const revalidate = 1800;
 
-/* 음식점 cat3 -> 앱 카테고리 매핑 */
+/* 음식점 분류 -> 앱 카테고리 매핑
+   - 새 분류체계(lclsSystm3) 우선, 비어 있으면 예전 cat3 사용 */
+function foodCat(it) {
+  const c = it.lclsSystm3 || "";
+  if (c.startsWith("FD01")) return "한식";
+  if (c === "FD020100") return "중식";
+  if (c === "FD020200") return "일식";
+  if (c === "FD020300") return "양식";
+  if (c.startsWith("FD05")) return "카페";
+  return CAT3_MAP[it.cat3] || "기타";
+}
+
 const CAT3_MAP = {
   A05020100: "한식",
   A05020200: "양식",
@@ -53,15 +65,15 @@ export async function GET(request) {
   const sigunguCode = searchParams.get("sigunguCode");
   const contentTypeId = searchParams.get("contentTypeId") || "39";
   const numOfRows = Math.min(Number(searchParams.get("numOfRows")) || 20, 50);
-  if (!areaCode) return Response.json({ ok: false, reason: "no-area" });
+  const areaQs = ldongQuery(areaCode, sigunguCode);
+  if (!areaQs) return Response.json({ ok: false, reason: "no-area" });
 
   try {
     const url =
       `https://apis.data.go.kr/B551011/KorService2/areaBasedList2` +
       `?serviceKey=${svcKey(key)}&numOfRows=${numOfRows}&pageNo=1` +
       `&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
-      `&arrange=O&contentTypeId=${contentTypeId}&areaCode=${areaCode}` +
-      (sigunguCode ? `&sigunguCode=${sigunguCode}` : "");
+      `&arrange=O&contentTypeId=${contentTypeId}` + areaQs;
     const res = await fetch(url, { next: { revalidate: 1800 } });
     const json = await res.json();
     let items = json?.response?.body?.items?.item || [];
@@ -76,7 +88,7 @@ export async function GET(request) {
         tel: it.tel || null,
         lat: Number(it.mapy) || null,
         lng: Number(it.mapx) || null,
-        cat: CAT3_MAP[it.cat3] || "기타",
+        cat: foodCat(it),
         image: it.firstimage || null,
       }));
 

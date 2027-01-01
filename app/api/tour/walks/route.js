@@ -1,8 +1,9 @@
 import { svcKey } from "@/lib/apiKey";
+import { ldongQuery } from "@/lib/regions";
 
 /* 산책 코스 프록시: 두루누비(걷기길) + 자연 명소 + 무장애 여행정보
    - 두루누비 courseList는 전국 대표 트레일 152개뿐 (내륙 시군구 커버리지 낮음)
-     -> 시군구 코스가 없으면 TourAPI 자연 관광지(A01)를 '가벼운 산책 명소'로 보충
+     -> 시군구 코스가 없으면 TourAPI 자연 관광지(NA)를 '가벼운 산책 명소'로 보충
    - 무장애 지점은 KorWithService2 (시군구 -> 시도 폴백, 지역명 표기) */
 export const dynamic = "force-dynamic";
 
@@ -52,14 +53,14 @@ export async function GET(request) {
   const walks = [];
   let sidoFallback = false; /* 두루누비: 시군구 코스 없음 -> 같은 시도 코스 (지역명 표기) */
 
-  /* 공통: TourAPI areaBasedList2 (자연 명소 A01 / 무장애) 조회 헬퍼 */
+  /* 공통: TourAPI areaBasedList2 (자연 명소 NA / 무장애) 조회 헬퍼 */
   const fetchArea = async (service, withSigungu, n, extraQs) => {
+    const areaQs = ldongQuery(areaCode, withSigungu ? sigunguCode : "");
+    if (!areaQs) return []; /* 지역을 모르면 전국 결과가 섞이지 않게 비움 */
     const url =
       `https://apis.data.go.kr/B551011/${service}/areaBasedList2` +
       `?serviceKey=${key}&numOfRows=${n}&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
-      `&arrange=O&contentTypeId=12&areaCode=${areaCode}` +
-      (withSigungu && sigunguCode ? `&sigunguCode=${sigunguCode}` : "") +
-      (extraQs || "");
+      `&arrange=O&contentTypeId=12` + areaQs + (extraQs || "");
     const res = await fetch(url, { next: { revalidate: 21600 } });
     const json = await res.json().catch(() => null);
     let items = json?.response?.body?.items?.item || [];
@@ -97,10 +98,10 @@ export async function GET(request) {
     }
   } catch (_) {}
 
-  /* 2) 시군구 자체 두루누비 코스가 없으면 - 지역 자연 명소(A01)를 산책지로 우선 보충 */
+  /* 2) 시군구 자체 두루누비 코스가 없으면 - 지역 자연 명소(NA)를 산책지로 우선 보충 */
   if ((!walks.length || sidoFallback) && sigunguCode) {
     try {
-      const items = await fetchArea("KorService2", true, 4, "&cat1=A01");
+      const items = await fetchArea("KorService2", true, 4, "&lclsSystm1=NA");
       const natureWalks = items.map((it) => ({
         id: "nt-" + it.contentid,
         name: it.title,
@@ -150,7 +151,7 @@ export async function GET(request) {
   /* 4) 최종 폴백: 그래도 없으면 시도 단위 자연 명소 */
   if (!walks.length) {
     try {
-      const items = await fetchArea("KorService2", false, 6, "&cat1=A01");
+      const items = await fetchArea("KorService2", false, 6, "&lclsSystm1=NA");
       for (const it of items) {
         walks.push({
           id: "nt-" + it.contentid,

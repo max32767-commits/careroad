@@ -109,7 +109,7 @@ const MOBILITY = [
   { id: "barrier", label: "휠체어·지팡이 사용", emoji: "♿", desc: "보행보조기구를 사용해요 - 계단 없는 무장애 코스만 추천해요" },
 ];
 
-/* 대상 지역 - TourAPI areaCode2 기반 전국 시도·시군구 선택 (lib/regions.js)
+/* 대상 지역 - TourAPI 법정동 코드 기반 전국 시도·시군구 선택 (lib/regions.js)
    강릉·경주·제주는 데모 데이터 내장 지역으로 유지 (심사 시연용 안전장치) */
 
 /* 프로필 대상 - 본인 또는 동반 가족 (보호자 모드) */
@@ -2223,7 +2223,7 @@ export default function CareRoadApp() {
         </div>
       </div>
 
-      {/* 지역 선택 바텀시트 - 시도 -> 시군구 2단계 (TourAPI areaCode2) */}
+      {/* 지역 선택 바텀시트 - 시도 -> 시군구 2단계 (TourAPI 법정동 코드) */}
       {regionSheet && (
         <div
           onClick={closeSheet}
