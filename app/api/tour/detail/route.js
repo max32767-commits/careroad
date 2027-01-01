@@ -1,9 +1,10 @@
 import { svcKey } from "@/lib/apiKey";
+import { tourItems, tourJson } from "@/lib/tourApi";
 
 /* TourAPI(KorService2) 상세 프록시: detailCommon2 + detailIntro2
    - 음식점(39): 영업시간·쉬는날·주차·대표/취급메뉴
-   - 1시간 캐시 (상세정보는 자주 안 바뀜) */
-export const revalidate = 3600;
+   - 1시간 캐시 (상세정보는 자주 안 바뀜, 빈 결과는 캐시하지 않음) */
+export const dynamic = "force-dynamic";
 
 const strip = (s) => (s ? String(s).replace(/<br\s*\/?>/gi, " · ").replace(/<[^>]+>/g, "").trim() || null : null);
 
@@ -22,17 +23,13 @@ export async function GET(request) {
 
   try {
     const [commonRes, introRes] = await Promise.all([
-      fetch(`https://apis.data.go.kr/B551011/KorService2/detailCommon2${base}`, { next: { revalidate: 3600 } }),
-      fetch(`https://apis.data.go.kr/B551011/KorService2/detailIntro2${base}&contentTypeId=${contentTypeId}`, { next: { revalidate: 3600 } }),
+      tourItems(`https://apis.data.go.kr/B551011/KorService2/detailCommon2${base}`, 3600),
+      tourItems(`https://apis.data.go.kr/B551011/KorService2/detailIntro2${base}&contentTypeId=${contentTypeId}`, 3600),
     ]);
-    const commonJson = await commonRes.json().catch(() => null);
-    const introJson = await introRes.json().catch(() => null);
-
-    let common = commonJson?.response?.body?.items?.item || null;
-    if (Array.isArray(common)) common = common[0] || null;
-    let intro = introJson?.response?.body?.items?.item || null;
-    if (Array.isArray(intro)) intro = intro[0] || null;
-    if (!common && !intro) return Response.json({ ok: false, reason: "empty" });
+    const failed = commonRes.failed || introRes.failed;
+    const common = commonRes.items[0] || null;
+    const intro = introRes.items[0] || null;
+    if (!common && !intro) return tourJson({ ok: false, reason: "empty" }, failed);
 
     /* 취급메뉴: "메뉴A / 메뉴B" 류 문자열 -> 배열 */
     const treat = strip(intro?.treatmenu);
@@ -40,7 +37,7 @@ export async function GET(request) {
       ? treat.split(/[\/,·|]+/).map((m) => m.trim()).filter((m) => m && m.length <= 30).slice(0, 8)
       : [];
 
-    return Response.json({
+    return tourJson({
       ok: true,
       contentId,
       hours: strip(intro?.opentimefood || intro?.usetime),
@@ -50,7 +47,7 @@ export async function GET(request) {
       menus,
       tel: strip(intro?.infocenterfood) || strip(common?.tel),
       overview: strip(common?.overview),
-    });
+    }, failed);
   } catch (e) {
     return Response.json({ ok: false, reason: "fetch-failed" });
   }

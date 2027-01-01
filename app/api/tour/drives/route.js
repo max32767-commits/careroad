@@ -1,11 +1,13 @@
 import { svcKey } from "@/lib/apiKey";
+import { tourItems, tourJson } from "@/lib/tourApi";
 
 /* 드라이브 코스 프록시: 관광지별 연관 관광지(티맵 차량 이동 데이터, TarRlteTarService1)
    - 이 서비스는 법정동 코드(areaCd 2자리 + signguCd 5자리)를 사용
      -> 카카오 coord2regioncode로 지역 중심좌표를 법정동 코드로 변환
    - 기준 관광지별 연관 상위 관광지를 묶어 드라이브 코스로 조립
+   - 6시간 캐시 (빈 결과는 캐시하지 않음)
    - 카카오 키 없거나 실패 시 { ok:false } -> 클라이언트는 '준비 중' 유지 */
-export const revalidate = 21600;
+export const dynamic = "force-dynamic";
 
 /* 데이터 반영 지연 고려: 2달 전 기준연월부터 시도 */
 function baseYmCandidates() {
@@ -44,17 +46,16 @@ export async function GET(request) {
 
     /* 2) 연관관광지 조회 (기준연월 폴백) */
     let items = [];
+    let failed = false;
     for (const baseYm of baseYmCandidates()) {
       const url =
         `https://apis.data.go.kr/B551011/TarRlteTarService1/areaBasedList1` +
         `?serviceKey=${key}&numOfRows=60&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
         `&baseYm=${baseYm}&areaCd=${areaCd}&signguCd=${signguCd}`;
-      const res = await fetch(url, { next: { revalidate: 21600 } });
-      const json = await res.json().catch(() => null);
-      let list = json?.response?.body?.items?.item || [];
-      if (!Array.isArray(list)) list = [list];
-      list = list.filter((it) => it && it.tAtsNm && it.rlteTatsNm);
+      const res = await tourItems(url, 21600);
+      const list = res.items.filter((it) => it.tAtsNm && it.rlteTatsNm);
       if (list.length) { items = list; break; }
+      if (res.failed) { failed = true; break; } /* 장애 중에는 지난 달을 더 찾지 않음 */
     }
 
     /* 연관관광지 데이터가 없는 시군구 -> 위치기반(반경 20km) 명소를 가까운 순으로 묶은 동선 폴백 */
@@ -63,12 +64,10 @@ export async function GET(request) {
         `https://apis.data.go.kr/B551011/KorService2/locationBasedList2` +
         `?serviceKey=${key}&numOfRows=12&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
         `&arrange=E&contentTypeId=12&mapX=${lon}&mapY=${lat}&radius=20000`;
-      const locRes = await fetch(locUrl, { next: { revalidate: 21600 } });
-      const locJson = await locRes.json().catch(() => null);
-      let spots = locJson?.response?.body?.items?.item || [];
-      if (!Array.isArray(spots)) spots = [spots];
-      spots = spots.filter((s) => s && s.title);
-      if (!spots.length) return Response.json({ ok: false, reason: "empty" });
+      const locRes = await tourItems(locUrl, 21600);
+      failed = failed || locRes.failed;
+      const spots = locRes.items.filter((s) => s.title);
+      if (!spots.length) return tourJson({ ok: false, reason: "empty" }, failed);
 
       const fmtKm = (m) => { const km = Number(m) / 1000; return Number.isNaN(km) ? null : km.toFixed(1) + "km"; };
       const drives = [];
@@ -95,8 +94,8 @@ export async function GET(request) {
           },
         });
       }
-      if (!drives.length) return Response.json({ ok: false, reason: "empty" });
-      return Response.json({ ok: true, count: drives.length, drives, fallback: "location" });
+      if (!drives.length) return tourJson({ ok: false, reason: "empty" }, failed);
+      return tourJson({ ok: true, count: drives.length, drives, fallback: "location" }, failed);
     }
 
     /* 3) 기준 관광지별로 연관지 묶어 코스 조립 (기준지 최대 3, 정차지 각 3) */
@@ -132,7 +131,7 @@ export async function GET(request) {
       };
     });
 
-    return Response.json({ ok: true, count: drives.length, drives });
+    return tourJson({ ok: true, count: drives.length, drives }, failed);
   } catch (e) {
     return Response.json({ ok: false, reason: "fetch-failed" });
   }

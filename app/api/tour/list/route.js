@@ -1,10 +1,11 @@
 import { svcKey } from "@/lib/apiKey";
+import { tourItems, tourJson } from "@/lib/tourApi";
 import { ldongQuery } from "@/lib/regions";
 
 /* TourAPI(KorService2) areaBasedList2 프록시
    - contentTypeId=39(음식점) / 14(문화시설·실내코스) 등
-   - 30분 캐시, 실패 시 { ok:false } -> 클라이언트는 데모/빈 상태 유지 */
-export const revalidate = 1800;
+   - 30분 캐시 (빈 결과는 캐시하지 않음), 실패 시 { ok:false } -> 클라이언트는 데모/빈 상태 유지 */
+export const dynamic = "force-dynamic";
 
 /* 음식점 분류 -> 앱 카테고리 매핑
    - 새 분류체계(lclsSystm3) 우선, 비어 있으면 예전 cat3 사용 */
@@ -74,13 +75,11 @@ export async function GET(request) {
       `?serviceKey=${svcKey(key)}&numOfRows=${numOfRows}&pageNo=1` +
       `&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
       `&arrange=O&contentTypeId=${contentTypeId}` + areaQs;
-    const res = await fetch(url, { next: { revalidate: 1800 } });
-    const json = await res.json();
-    let items = json?.response?.body?.items?.item || [];
-    if (!Array.isArray(items)) items = [items];
+    const { items, failed } = await tourItems(url, 1800);
+    if (failed) return tourJson({ ok: false, reason: "fetch-failed" }, true);
 
     const list = items
-      .filter((it) => it && it.contentid && it.title)
+      .filter((it) => it.contentid && it.title)
       .map((it) => ({
         contentId: String(it.contentid),
         name: it.title,
@@ -98,7 +97,7 @@ export async function GET(request) {
       await kakaoEnrich(list, kakaoKey);
     }
 
-    return Response.json({ ok: true, contentTypeId, count: list.length, list });
+    return tourJson({ ok: true, contentTypeId, count: list.length, list });
   } catch (e) {
     return Response.json({ ok: false, reason: "fetch-failed" });
   }

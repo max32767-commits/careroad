@@ -1,10 +1,12 @@
 import { svcKey } from "@/lib/apiKey";
+import { tourItems, tourJson } from "@/lib/tourApi";
 import { ldongQuery } from "@/lib/regions";
 
 /* 산책 코스 프록시: 두루누비(걷기길) + 자연 명소 + 무장애 여행정보
    - 두루누비 courseList는 전국 대표 트레일 152개뿐 (내륙 시군구 커버리지 낮음)
      -> 시군구 코스가 없으면 TourAPI 자연 관광지(NA)를 '가벼운 산책 명소'로 보충
-   - 무장애 지점은 KorWithService2 (시군구 -> 시도 폴백, 지역명 표기) */
+   - 무장애 지점은 KorWithService2 (시군구 -> 시도 폴백, 지역명 표기)
+   - 6시간 캐시 (빈 결과는 캐시하지 않음) */
 export const dynamic = "force-dynamic";
 
 const strip = (s) => (s ? String(s).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() : "");
@@ -29,11 +31,8 @@ async function loadDurunubi(key) {
       `https://apis.data.go.kr/B551011/Durunubi/courseList` +
       `?serviceKey=${key}&numOfRows=1000&pageNo=${page}&MobileOS=ETC&MobileApp=CareRoad&_type=json`;
     /* Next 데이터 캐시 6시간 - 서버 인스턴스가 바뀌어도 원본 API 재호출 없이 즉시 응답 */
-    const res = await fetch(url, { next: { revalidate: 21600 } });
-    const json = await res.json().catch(() => null);
-    let items = json?.response?.body?.items?.item || [];
-    if (!Array.isArray(items)) items = [items];
-    all.push(...items.filter(Boolean));
+    const { items } = await tourItems(url, 21600);
+    all.push(...items);
     if (items.length < 1000) break;
   }
   if (all.length) durunubiCache = { ts: Date.now(), items: all };
@@ -51,6 +50,7 @@ export async function GET(request) {
   const sido = shortName(searchParams.get("sido"));
 
   const walks = [];
+  let failed = false; /* 하위 조회가 하나라도 실패하면 최종 응답을 1분만 보관 */
   let sidoFallback = false; /* 두루누비: 시군구 코스 없음 -> 같은 시도 코스 (지역명 표기) */
 
   /* 공통: TourAPI areaBasedList2 (자연 명소 NA / 무장애) 조회 헬퍼 */
@@ -61,16 +61,16 @@ export async function GET(request) {
       `https://apis.data.go.kr/B551011/${service}/areaBasedList2` +
       `?serviceKey=${key}&numOfRows=${n}&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
       `&arrange=O&contentTypeId=12` + areaQs + (extraQs || "");
-    const res = await fetch(url, { next: { revalidate: 21600 } });
-    const json = await res.json().catch(() => null);
-    let items = json?.response?.body?.items?.item || [];
-    if (!Array.isArray(items)) items = [items];
-    return items.filter((x) => x && x.title);
+    const res = await tourItems(url, 21600);
+    /* 실패는 '자료 없음'이 아니므로 throw -> 이 단계의 시도 폴백까지 건너뜀 */
+    if (res.failed) { failed = true; throw new Error("upstream"); }
+    return res.items.filter((x) => x.title);
   };
 
   /* 1) 두루누비 걷기길 - 시군구명 매칭 (없으면 시도 매칭) */
   try {
     const all = await loadDurunubi(key);
+    if (!all.length) failed = true; /* 전국 목록이 빌 수는 없음 */
     const walking = all.filter((it) => !it.brdDiv || it.brdDiv === "DNWW");
     let hit = sigungu ? walking.filter((it) => String(it.sigun || "").includes(sigungu)) : [];
     if (!hit.length && sido) { hit = walking.filter((it) => String(it.sigun || "").includes(sido)); sidoFallback = true; }
@@ -149,7 +149,7 @@ export async function GET(request) {
   } catch (_) {}
 
   /* 4) 최종 폴백: 그래도 없으면 시도 단위 자연 명소 */
-  if (!walks.length) {
+  if (!walks.length && !failed) {
     try {
       const items = await fetchArea("KorService2", false, 6, "&lclsSystm1=NA");
       for (const it of items) {
@@ -173,6 +173,6 @@ export async function GET(request) {
     } catch (_) {}
   }
 
-  if (!walks.length) return Response.json({ ok: false, reason: "empty" });
-  return Response.json({ ok: true, count: walks.length, walks });
+  if (!walks.length) return tourJson({ ok: false, reason: "empty" }, failed);
+  return tourJson({ ok: true, count: walks.length, walks }, failed);
 }
