@@ -158,21 +158,27 @@ const CONGESTION = {
 /* 혼잡 예측 데이터가 없는 지역 - 일반적인 식사 피크 패턴 적용 */
 const CONGESTION_DEFAULT = { high: [12, 13, 18], note: "점심·저녁 피크(12~13시·18시) 일반 혼잡 패턴 적용" };
 
-/* 지금 가면? 신호등 - 확정정보(영업·브레이크) x 혼잡도 예측 결합 */
-function visitStatus(r, regionName) {
-  const h = new Date().getHours();
+/* 지금 가면? 신호등 - 확인된 영업시간·휴무일에 일반적인 식사 피크를 더해 안내
+   영업시간을 모르면 한산하다고 단정하지 않음 (실데이터 식당은 카드를 펼치면 상세 영업시간이 채워짐) */
+const HOURS_RE = /(\d{1,2}):(\d{2})\s*[~\-–]\s*(?:익일|다음\s?날)?\s*(\d{1,2}):(\d{2})/;
+const BREAK_RE = /(?:브레이크|준비\s?시간)[^\d]*(\d{1,2})(?::(\d{2}))?\s*(?:시)?\s*[~\-–]\s*(\d{1,2})(?::(\d{2}))?/;
+function visitStatus(info, regionName) {
+  const now = new Date(Date.now() + 9 * 3600 * 1000); /* 한국 시각 */
+  const min = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const at = (h, m) => Number(h) * 60 + Number(m || 0);
+  const hours = (info && info.hours) || "";
+  const closed = (info && info.closed) || "";
+  if (closed.includes("일월화수목금토"[now.getUTCDay()] + "요일")) return { dot: "⚫", t: "오늘 쉬는 날일 수 있어요", color: "#6B7280" };
+  const m = hours.match(HOURS_RE);
+  if (!m) return { dot: "⚪", t: "영업시간 확인 전", color: "#6B7280" };
+  const open = at(m[1], m[2]), close = at(m[3], m[4]);
+  const isOpen = close > open ? min >= open && min < close : min >= open || min < close; /* 자정을 넘기는 영업 */
+  if (!isOpen) return { dot: "⚫", t: "지금 영업시간 아님", color: "#6B7280" };
+  const b = hours.match(BREAK_RE);
+  if (b && min >= at(b[1], b[2]) && min < at(b[3], b[4])) return { dot: "🔴", t: "브레이크타임", color: "#EF4444" };
   const cong = CONGESTION[regionName] || CONGESTION_DEFAULT;
-  const hours = (r.info && r.info.hours) || "";
-  const m = hours.match(/(\d{2}):(\d{2})~(\d{2}):(\d{2})/);
-  if (m) {
-    const open = parseInt(m[1], 10), close = parseInt(m[3], 10);
-    if (h < open || h >= close) return { dot: "⚫", t: "지금 영업시간 아님", color: "#6B7280" };
-  }
-  const bm = hours.match(/브레이크 (\d{1,2})~(\d{1,2})시/);
-  if (bm && h >= parseInt(bm[1], 10) && h < parseInt(bm[2], 10))
-    return { dot: "🔴", t: "브레이크타임", color: "#EF4444" };
-  if (cong.high.includes(h)) return { dot: "🟡", t: "붐빌 시간 - 피크 회피 추천", color: "#F59E0B" };
-  return { dot: "🟢", t: "지금 한산할 시간", color: "#1F8A70" };
+  if (cong.high.includes(now.getUTCHours())) return { dot: "🟡", t: "붐빌 시간 - 피크 회피 추천", color: "#F59E0B" };
+  return { dot: "🟢", t: "보통 한산한 시간", color: "#1F8A70" };
 }
 
 /* ---------- 목업 데이터 ---------- */
@@ -291,21 +297,16 @@ const INFRA = {
   toilets: 14,
 };
 
-/* 질환별 복용약 표기 (SOS 카드용) */
-const MEDS = {
-  diabetes: "혈당강하제", hypertension: "혈압약", lipid: "지질강하제(스타틴)",
-  kidney: "신장 관련 처방약", heart: "항혈전제", resp: "흡입제(천식·COPD)", gout: "요산저하제",
-};
-
 /* 날씨 시나리오 - 실서비스: 기상청 단기예보 + 에어코리아 대기오염정보 (무료)
    격자좌표(nx,ny) 기반 getVilageFcst + getCtprvnRltmMesureDnsty 연동 지점 */
 const WEATHER = {
-  sunny: { label: "맑음", emoji: "☀️", temp: "24°", pm: "좋음", outdoor: "all", tone: "safe", banner: "야외 활동 좋은 날이에요", tip: null },
-  rain: { label: "비", emoji: "🌧️", temp: "21°", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길 낙상 주의 - 실내 위주 동선" },
-  snow: { label: "눈", emoji: "🌨️", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "❄️ 눈길·빙판길 낙상 주의 - 실내 위주 동선" },
-  sleet: { label: "비/눈", emoji: "🌨️", pm: "좋음", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길·빙판길 낙상 주의 - 실내 위주 동선" },
-  dust: { label: "미세먼지 나쁨", emoji: "😷", temp: "23°", pm: "나쁨", outdoor: "none", tone: "danger", banner: "호흡기 보호를 위해 실내 코스로 바꿨어요", tip: "😷 심혈관·호흡기 질환자는 외출 자제 권고" },
-  heat: { label: "폭염", emoji: "🥵", temp: "34°", pm: "보통", outdoor: "morning", tone: "warn", banner: "한낮 야외 활동을 피하도록 조정했어요", tip: "🥤 당뇨 환자 탈수 주의 - 수분 자주 보충" },
+  sunny: { label: "맑음", emoji: "☀️", outdoor: "all", tone: "safe", banner: "야외 활동 좋은 날이에요", tip: null },
+  rain: { label: "비", emoji: "🌧️", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길 낙상 주의 - 실내 위주 동선" },
+  snow: { label: "눈", emoji: "🌨️", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "❄️ 눈길·빙판길 낙상 주의 - 실내 위주 동선" },
+  sleet: { label: "비/눈", emoji: "🌨️", outdoor: "none", tone: "primary", banner: "야외 산책 대신 실내 코스로 바꿨어요", tip: "☔ 빗길·빙판길 낙상 주의 - 실내 위주 동선" },
+  dust: { label: "미세먼지 나쁨", emoji: "😷", outdoor: "none", tone: "danger", banner: "호흡기 보호를 위해 실내 코스로 바꿨어요", tip: "😷 심혈관·호흡기 질환자는 외출 자제 권고" },
+  cold: { label: "영하권 추위", emoji: "🥶", outdoor: "none", tone: "primary", banner: "추운 날이라 실내 코스로 바꿨어요", tip: "🧣 찬 공기에 혈압이 오를 수 있어요 - 외출은 짧게, 따뜻하게" },
+  heat: { label: "폭염", emoji: "🥵", outdoor: "morning", tone: "warn", banner: "한낮 야외 활동을 피하도록 조정했어요", tip: "🥤 당뇨 환자 탈수 주의 - 수분 자주 보충" },
 };
 
 /* 우천·미세먼지 대체 실내 코스 - TourAPI 문화시설(14) 연동 지점 */
@@ -314,6 +315,13 @@ const INDOOR = [
   { name: "강릉 중앙시장 실내 장보기", emoji: "🧺", sub: "지붕 있는 시장 · 가벼운 걷기" },
   { name: "하슬라아트월드 실내관", emoji: "🖼️", sub: "실내 미술관 · 엘리베이터 있음" },
 ];
+
+/* 비·눈·미세먼지가 없어도 낮 최고기온이 0도 이하면 추위로 봄 */
+const tempNum = (t) => { const n = parseInt(t, 10); return Number.isNaN(n) ? null : n; };
+const sceneOf = (day) => (day.w === "sunny" && tempNum(day.temp) != null && tempNum(day.temp) <= 0 ? "cold" : day.w);
+
+/* 에어코리아 PM2.5 등급 - 측정값을 받은 경우에만 표시 */
+const PM_LABEL = { 1: "좋음", 2: "보통", 3: "나쁨", 4: "매우 나쁨" };
 
 const TONE = {
   safe: { fg: "#1F8A70", bg: "#F0F7F4" },
@@ -347,8 +355,8 @@ function makeForecast(base) {
 /* 예보 단계별 신뢰도 표시 */
 const TIER_INFO = {
   short: { name: "단기예보", conf: "신뢰도 높음", fg: "#1F8A70", bg: "#F0F7F4" },
-  mid: { name: "중기예보", conf: "신뢰도 보통 · 출발 3일 전 자동 재확인", fg: "#F59E0B", bg: "#FEF5E7" },
-  avg: { name: "예보 전", conf: "잠정 일정 · 예보 확정 시 자동 갱신", fg: "#6B7280", bg: "#F1F2F0" },
+  mid: { name: "중기예보", conf: "신뢰도 보통 · 출발 3일 전부터 단기예보로 바뀌어요", fg: "#F59E0B", bg: "#FEF5E7" },
+  avg: { name: "예보 전", conf: "잠정 일정 · 예보가 나온 뒤 다시 열면 바뀌어요", fg: "#6B7280", bg: "#F1F2F0" },
 };
 
 /* 여행 뽑기 조합 이름 */
@@ -524,22 +532,42 @@ function calcSafety(r, profile) {
   return { score, conflict, reasons };
 }
 
-/* 거리 미상(null) 코스는 정렬 시 뒤로 (실데이터 무장애 지점 등) */
-const lenKm = (w, fallback) => { const n = parseFloat(w.len); return Number.isNaN(n) ? fallback : n; };
+/* 보행 수준에 맞는 산책 코스만 고름
+   - 거리를 아는 코스: 일정 한 칸(약 1시간 반)에 걸을 수 있는 거리까지만. '제한 없음'이 아니면 경사가 있는 코스도 제외
+   - 거리를 모르는 곳: 무장애 확인 지점을 먼저. 산·오름일 수 있는 자연 명소는 다른 후보가 없을 때만 */
+const WALK_MAX_KM = { free: 6, light: 4.5, barrier: 4.5 };
+const walkKm = (w) => { const n = parseFloat(w.len); return Number.isNaN(n) ? null : n; };
+const isHardWalk = (profile, w) =>
+  (walkKm(w) != null && walkKm(w) > (WALK_MAX_KM[profile.mobility] || 4.5)) || (profile.mobility !== "free" && ["보통", "가파름"].includes(w.slope));
+/* 거리도 접근성도 확인되지 않은 곳 (산·오름일 수 있음) */
+const isVagueWalk = (w) => walkKm(w) == null && !w.barrierFree;
+
+function easyWalks(profile, walks) {
+  const ok = walks.filter((w) => !isHardWalk(profile, w) && (profile.mobility !== "barrier" || w.barrierFree));
+  const known = ok.filter((w) => walkKm(w) != null).sort((a, b) => walkKm(a) - walkKm(b));
+  const unknown = ok.filter((w) => walkKm(w) == null);
+  const picked = [...known, ...unknown.filter((w) => w.barrierFree)];
+  return picked.length ? picked : unknown;
+}
 
 function pickWalk(profile, walks) {
-  const pool = profile.mobility === "barrier" ? walks.filter((w) => w.barrierFree) : walks;
-  return [...pool].sort((a, b) =>
-    profile.mobility !== "free" ? lenKm(a, 99) - lenKm(b, 99) : lenKm(b, 0) - lenKm(a, 0)
-  )[0];
+  const pool = easyWalks(profile, walks);
+  if (profile.mobility !== "free") return pool[0];
+  const known = pool.filter((w) => walkKm(w) != null);
+  return known.length ? known[known.length - 1] : pool[0]; /* 잘 걷는 사람에겐 범위 안에서 긴 코스 */
+}
+
+/* 일정에 넣을 식당 - 알러지가 확인된 식당만. 2곳이 안 되면 전체에서 고르고 checked=false로 알림 */
+function planFoods(scored) {
+  const safe = scored.filter((r) => !r.safety.pending && r.safety.conflict.length === 0);
+  return safe.length >= 2 ? { foods: safe, checked: true } : { foods: scored, checked: false };
 }
 
 /* 하루 풀코스 자동 생성 - 만성질환 페이스 원칙:
    하루 2~3곳 / 식사시간 고정(혈당) / 오후 휴식 슬롯 / 저강도 우선 */
 function buildPlan(profile, scored, seed, wKey, pace, data) {
   const w = WEATHER[wKey];
-  const safe = scored.filter((r) => r.safety.conflict.length === 0);
-  const foods = safe.length >= 2 ? safe : scored;
+  const { foods } = planFoods(scored);
   const mains = foods.filter((r) => r.cat !== "카페");
   if (!mains.length) return []; /* 실데이터 지역: 식당 로딩 전이면 일정 없음 */
   const lunch = mains[seed % mains.length];
@@ -547,34 +575,40 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const dinner = dinnerPool[(seed + 1) % dinnerPool.length] || lunch;
   const cafes = foods.filter((r) => r.cat === "카페");
   const cafe = cafes.length ? cafes[seed % cafes.length] : null;
-  const walkPool = profile.mobility === "barrier" ? data.walks.filter((x) => x.barrierFree) : data.walks;
-  const shortWalks = [...walkPool].sort((a, b) => lenKm(a, 99) - lenKm(b, 99));
+  const shortWalks = easyWalks(profile, data.walks);
   const morning = shortWalks.length ? shortWalks[seed % shortWalks.length] : null;
-  const afterLunch = data.walks.find((x) => x.id === lunch.walkId && (profile.mobility !== "barrier" || x.barrierFree)) || shortWalks[0] || null;
+  const afterLunch = shortWalks.find((x) => x.id === lunch.walkId) || shortWalks.find((x) => x !== morning) || morning;
   const drivePool = data.drives.filter((d) => d.tags.includes(profile.mobility));
   const drive = data.drives.length
     ? (drivePool.length ? drivePool : data.drives)[seed % (drivePool.length || data.drives.length)]
     : null;
   const indoorA = data.indoor.length ? data.indoor[seed % data.indoor.length] : null;
   const indoorB = data.indoor.length ? data.indoor[(seed + 1) % data.indoor.length] : null;
+  const foodSub = (r) => [r.area, "안심점수 " + r.safety.score + "점", r.safety.pending && "알러지 정보 미확인"].filter(Boolean).join(" · ");
+  const sugarFree = cafe && [...cafe.features, ...cafe.menus.map((m) => m.name)].some((t) => t.includes("무설탕"));
   const phar = (data.infra && data.infra.pharmacies) || [];
   const nightPhar = phar.find((p) => p.night && p.open === "24시간"); /* 실데이터엔 운영시간이 없어 24시간으로 안내하지 않음 */
 
   /* 오전 슬롯: 날씨에 따라 야외 산책 <-> 실내 관람 (해당 데이터 없으면 슬롯 생략)
      실데이터 코스는 거리·시간이 없을 수 있어 있는 값만 이어붙임 */
-  const walkSub = (x, extra) => [x.len, x.time, x.slope && "경사 " + x.slope, extra].filter(Boolean).join(" · ") || "가벼운 산책";
+  const walkSub = (x, extra) => [x.len, x.time, x.slope && "경사 " + x.slope, extra].filter(Boolean).join(" · ") || "거리·경사 확인 필요";
+  /* 맞는 코스가 없거나 확인 안 된 곳뿐이면 실내로 (실내 자료도 없으면 확인 필요로 표시) */
+  const useWalk = (x) => x && !(isVagueWalk(x) && profile.mobility !== "free" && indoorA);
+  const noWalkNote = "보행 수준에 맞는 산책 코스가 확인되지 않아 실내로 잡았어요";
+  const indoorSlot1 = indoorA && { time: "10:00", emoji: indoorA.emoji, title: "실내 관람 · " + indoorA.name, sub: indoorA.sub, note: w.tip || noWalkNote, bg: "#EAF3FF" };
+  const indoorSlot3 = indoorB && { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" };
   const slot1 =
     w.outdoor === "all"
-      ? (morning && { time: "09:30", emoji: morning.emoji, title: "가벼운 아침 산책 · " + morning.name, sub: walkSub(morning), note: "🚻 코스 주변 공중화장실 표시됨", bg: "#E9FAF4" })
+      ? (useWalk(morning) ? { time: "09:30", emoji: morning.emoji, title: (isVagueWalk(morning) ? "아침 산책 · " : "가벼운 아침 산책 · ") + morning.name, sub: walkSub(morning), note: data.infra && data.infra.toilets != null ? "🚻 코스 주변 공중화장실 표시됨" : null, bg: "#E9FAF4" } : indoorSlot1)
       : w.outdoor === "morning"
-      ? (morning && { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: walkSub(morning, "폭염 전 이른 시간"), note: w.tip, bg: "#FFF4E8" })
-      : (indoorA && { time: "10:00", emoji: indoorA.emoji, title: "실내 관람 · " + indoorA.name, sub: indoorA.sub, note: w.tip, bg: "#EAF3FF" });
+      ? (useWalk(morning) ? { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: walkSub(morning, "폭염 전 이른 시간"), note: w.tip, bg: "#FFF4E8" } : indoorSlot1)
+      : indoorSlot1;
 
   /* 식후 슬롯: 야외 불가 시 실내 걷기로 대체 */
   const slot3 =
     w.outdoor === "all"
-      ? (afterLunch && { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: walkSub(afterLunch, afterLunch.barrierFree ? "♿ 무장애" : null), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" })
-      : (indoorB && { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" });
+      ? (useWalk(afterLunch) ? { time: "12:40", emoji: "🚶", title: "식후 산책 · " + afterLunch.name, sub: walkSub(afterLunch, afterLunch.barrierFree ? "♿ 무장애" : null), note: "🩸 식후 혈당 안정에 도움", bg: "#E9FAF4" } : indoorSlot3)
+      : indoorSlot3;
 
   const pharNote = phar[0] ? " · 경로에 " + phar[0].name : "";
   const driveNote =
@@ -585,26 +619,26 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
 
   let slots = [
     slot1,
-    { time: "11:30", emoji: "🍽️", title: "점심 · " + lunch.name, sub: lunch.area + " · 안심점수 " + lunch.safety.score + "점", note: "🚦 12~13시 피크 회피 입장 - 혼잡도 예측 반영", bg: "#FFF4E8" },
+    { time: "11:30", emoji: "🍽️", title: "점심 · " + lunch.name, sub: foodSub(lunch), note: "🚦 붐비는 12~13시를 피해 일찍 입장", bg: "#FFF4E8" },
     slot3,
     cafe
-      ? { time: "14:30", emoji: "☕", title: "오후 휴식 · " + cafe.name, sub: cafe.area + " · 무설탕 메뉴 보유", note: "😌 오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" }
+      ? { time: "14:30", emoji: "☕", title: "오후 휴식 · " + cafe.name, sub: [cafe.area, sugarFree ? "무설탕 메뉴 보유" : cafe.safety.pending && "메뉴·당 정보 미확인"].filter(Boolean).join(" · "), note: "😌 오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" }
       : { time: "14:30", emoji: "😌", title: "오후 휴식", sub: "숙소 또는 가까운 카페에서 휴식", note: "오후 휴식 슬롯 - 무리하지 않기", bg: "#F3EEFF" },
     drive && { time: "15:30", emoji: drive.emoji, title: "드라이브 · " + drive.name, sub: drive.time + " · " + drive.stops.join(" → "), note: driveNote, bg: "#EAF3FF" },
-    { time: "17:40", emoji: "🍚", title: "저녁 · " + dinner.name, sub: dinner.area + " · 안심점수 " + dinner.safety.score + "점", note: "🚦 저녁 피크 전 입장 - 대기 부담 낮음", bg: "#FFF4E8" },
+    { time: "17:40", emoji: "🍚", title: "저녁 · " + dinner.name, sub: foodSub(dinner), note: "🚦 저녁 피크 전 입장 - 대기 부담 낮음", bg: "#FFF4E8" },
     { time: "19:30", emoji: "🌙", title: "복귀 및 휴식", sub: "하루 이동 총 2~3곳 - 무리 없는 페이스 완료", note: nightPhar ? "💊 야간 " + nightPhar.name + " 24시간 운영" : phar[0] ? "💊 가까운 약국 " + phar[0].name + " · 운영시간 전화 확인" : null, bg: "#F2F4F8" },
   ].filter(Boolean);
   /* 여행 스타일별 페이스 조정 */
   if (pace === "loose") {
     slots = slots.filter((s) => s.time !== "15:30"); /* 드라이브 제외 - 이동 최소화 */
-    slots[0] = { ...slots[0], time: slots[0].time === "08:30" ? "09:30" : "10:30" };
+    if (slot1) slots[0] = { ...slots[0], time: slots[0].time === "08:30" ? "09:30" : "10:30" };
     const rest = slots.find((s) => s.time === "14:30");
     if (rest) { rest.sub = "느긋하게 2시간 - 서두르지 않기"; rest.note = "🐢 루즈 모드 - 휴식이 일정의 절반"; }
     slots[slots.length - 1] = { ...slots[slots.length - 1], sub: "하루 2곳 · 이동 최소화 - 느긋한 페이스 완료" };
   }
   if (pace === "busy" && drive) {
     const extra = { time: "10:40", emoji: "📸", title: "명소 들르기 · " + drive.stops[0], sub: "가볍게 30분 - 사진 스팟", note: "⚡ 알차게 모드 - 질환 고려 하루 4곳 상한", bg: "#EAF3FF" };
-    slots = [slots[0], extra, ...slots.slice(1)];
+    slots = slot1 ? [slots[0], extra, ...slots.slice(1)] : [extra, ...slots];
     slots[slots.length - 1] = { ...slots[slots.length - 1], sub: "알찬 하루 완료 - 그래도 무리 없는 상한 유지" };
   }
   return slots;
@@ -767,6 +801,7 @@ export default function CareRoadApp() {
   const [drawing, setDrawing] = useState(false);
   const [comboName, setComboName] = useState(null);
   const [fc, setFc] = useState(() => makeForecast());
+  const [pmGrade, setPmGrade] = useState(null); /* 오늘 측정값 (1~4), 못 받으면 null */
   const wKey = fc[dayIdx].w;
 
   const set = (k, v) => setProfile((p) => ({ ...p, [k]: v }));
@@ -780,11 +815,15 @@ export default function CareRoadApp() {
     [profile, data]
   );
   const topPick = scored[0];
-  const recWalk = useMemo(() => pickWalk(profile, data.walks), [profile, data]);
+  const recWalk = useMemo(() => {
+    const x = pickWalk(profile, data.walks);
+    return x && isVagueWalk(x) && profile.mobility !== "free" ? null : x; /* 확인 안 된 곳은 추천하지 않음 */
+  }, [profile, data]);
   const recDrive = useMemo(() => data.drives.find((d) => d.tags.includes(profile.mobility)) || data.drives[0], [profile, data]);
   const plan = useMemo(() => buildPlan(profile, scored, planSeed, wKey, profile.pace, data), [profile, scored, planSeed, wKey, data]);
   const wx = WEATHER[wKey];
-  const wxToday = WEATHER[fc[0].w];
+  const wKeyToday = fc[0].w;
+  const wxToday = WEATHER[wKeyToday];
   const fcDay = fc[dayIdx];
 
   /* 화면 전환 시 스크롤 최상단으로 - 온보딩에서 내린 스크롤이 홈으로 이어지는 문제 방지 */
@@ -795,6 +834,7 @@ export default function CareRoadApp() {
   useEffect(() => {
     let alive = true;
     setFc(makeForecast(Date.now()));
+    setPmGrade(null);
     const q = new URLSearchParams({
       region: region.name, lat: String(region.lat || ""), lon: String(region.lon || ""),
       sido: region.sido || "", areaCode: String(region.areaCode || ""), sigungu: region.name,
@@ -803,10 +843,11 @@ export default function CareRoadApp() {
       .then((r) => r.json())
       .then((d) => {
         if (!alive || !d?.ok || !d.days?.length) return;
+        setPmGrade(d.pmGrade || null);
         setFc((prev) => prev.map((slot, i) => {
           const day = d.days.find((x) => x.offset === i);
           if (!day || slot.tier === "avg") return slot;
-          return { ...slot, w: day.w, temp: day.temp || null, ready: true };
+          return { ...slot, w: sceneOf(day), temp: day.temp || null, ready: true };
         }));
       })
       .catch(() => {});
@@ -1025,7 +1066,7 @@ export default function CareRoadApp() {
   const foodList = useMemo(() => {
     let r = scored;
     if (catFilter !== "전체") r = r.filter((x) => x.cat === catFilter);
-    if (safeOnly) r = r.filter((x) => x.safety.conflict.length === 0);
+    if (safeOnly) r = r.filter((x) => !x.safety.pending && x.safety.conflict.length === 0); /* 미확인 식당은 안심으로 보지 않음 */
     return r;
   }, [scored, catFilter, safeOnly]);
 
@@ -1270,7 +1311,7 @@ export default function CareRoadApp() {
                 </span>
               )}
               <span className="flex items-center gap-1" style={{ fontSize: 12, fontWeight: 700, color: TONE[wxToday.tone].fg, background: TONE[wxToday.tone].bg, borderRadius: 999, padding: "5px 11px" }}>
-                {fc[0].ready ? [wxToday.emoji + " 오늘 " + wxToday.label, "미세먼지 " + wxToday.pm, fc[0].temp].filter(Boolean).join(" · ") : "🌤 오늘 예보 준비 중"}
+                {fc[0].ready ? [wxToday.emoji + " 오늘 " + wxToday.label, wKeyToday !== "dust" && pmGrade && "미세먼지 " + PM_LABEL[pmGrade], fc[0].temp].filter(Boolean).join(" · ") : "🌤 오늘 예보 준비 중"}
               </span>
             </div>
 
@@ -1405,7 +1446,7 @@ export default function CareRoadApp() {
                   <div style={{ fontSize: 12, fontWeight: 800, color: C.safe, marginBottom: 2 }}>식후 산책 추천</div>
                   <div style={{ fontSize: 15.5, fontWeight: 800 }}>{recWalk.name}</div>
                   <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
-                    {[recWalk.len, recWalk.time, recWalk.slope && "경사 " + recWalk.slope, recWalk.barrierFree && "♿ 무장애"].filter(Boolean).join(" · ") || "가벼운 산책 코스"}
+                    {[recWalk.len, recWalk.time, recWalk.slope && "경사 " + recWalk.slope, recWalk.barrierFree && "♿ 무장애"].filter(Boolean).join(" · ") || "거리·경사 확인 필요"}
                   </div>
                 </div>
                 <ChevronRight size={18} color={C.muted} />
@@ -1531,9 +1572,9 @@ export default function CareRoadApp() {
             <div style={{ background: fcDay.ready ? TONE[wx.tone].bg : TIER_INFO.avg.bg, borderRadius: 16, padding: "13px 15px", marginBottom: 12 }}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5" style={{ fontSize: 13, fontWeight: 800, color: fcDay.ready ? TONE[wx.tone].fg : C.ink }}>
-                  {/* 미세먼지는 실시간 측정값이라 단기 구간에만, 기온은 받은 값만 표시 */}
+                  {/* 미세먼지는 오늘 측정값이라 오늘에만, 기온은 받은 값만 표시 */}
                   {fcDay.ready
-                    ? [wx.emoji + " " + fcDay.date + " " + wx.label, fcDay.tier === "short" && "미세먼지 " + wx.pm, fcDay.temp].filter(Boolean).join(" · ")
+                    ? [wx.emoji + " " + fcDay.date + " " + wx.label, dayIdx === 0 && wKey !== "dust" && pmGrade && "미세먼지 " + PM_LABEL[pmGrade], fcDay.temp].filter(Boolean).join(" · ")
                     : "🌤 " + (fcDay.date || fcDay.label) + (fcDay.tier === "avg" ? " 예보 확정 전" : " 예보 준비 중")}
                 </div>
                 <span style={{
@@ -1545,7 +1586,9 @@ export default function CareRoadApp() {
               </div>
               <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, marginTop: 4, lineHeight: 1.5 }}>
                 {fcDay.ready
-                  ? wx.banner + (wx.tip ? " · " + wx.tip : "") +
+                  ? (wKey === "sunny" && tempNum(fcDay.temp) != null && tempNum(fcDay.temp) <= 5
+                      ? "야외 활동은 괜찮지만 쌀쌀해요 · 🧣 따뜻하게 입고 천천히 걸으세요"
+                      : wx.banner + (wx.tip ? " · " + wx.tip : "")) +
                     (wKey === "dust" && profile.diseases.includes("resp") ? " · 🫁 호흡기 질환 등록자 - 이날 외출 비권고" : "")
                   : fcDay.tier === "avg"
                   ? "아직 예보가 나오지 않는 날이라, 맑은 날 기준으로 잠정 일정을 짰어요."
@@ -1556,7 +1599,7 @@ export default function CareRoadApp() {
               </div>
               {fcDay.tier !== "short" && (
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: C.primary, background: "#FFFFFF", borderRadius: 10, padding: "7px 10px", marginTop: 8 }}>
-                  🔔 출발 3일 전 단기예보가 나오면 일정을 다시 짜서 알려드려요
+                  🔔 출발 3일 전부터 더 정확한 단기예보가 나와요. 그때 다시 열면 새 예보로 일정을 짜드려요
                 </div>
               )}
             </div>
@@ -1621,7 +1664,7 @@ export default function CareRoadApp() {
               🎁 여행 뽑기 - 랜덤 조합 뽑아보기
             </button>
             <div style={{ fontSize: 11.5, color: C.muted, textAlign: "center", marginTop: 10, lineHeight: 1.5 }}>
-              알러지 안심 식당만 배치 · 보행 수준({MOBILITY.find((m) => m.id === profile.mobility)?.label}) 반영
+              {planFoods(scored).checked ? "알러지 안심 식당만 배치" : region.demo ? "알러지 안심 식당이 부족해 다른 식당도 포함" : "식당 알러지 정보 미확인 - 방문 전 전화 확인"} · 보행 수준({MOBILITY.find((m) => m.id === profile.mobility)?.label}) 반영
             </div>
           </div>
         )}
@@ -1643,7 +1686,7 @@ export default function CareRoadApp() {
               <Chip active={showMap} onClick={() => setShowMap(!showMap)}>🗺️ 지도</Chip>
             </div>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: C.muted, background: C.card, borderRadius: 12, padding: "8px 12px", marginBottom: 12, boxShadow: "0 1px 4px rgba(23,27,33,0.05)" }}>
-              🚦 {(CONGESTION[region.name] || CONGESTION_DEFAULT).note} · 공사x티맵 혼잡도 예측 기반
+              🚦 {(CONGESTION[region.name] || CONGESTION_DEFAULT).note}{CONGESTION[region.name] ? " · 데모 예시" : ""}
             </div>
 
             {showMap && (
@@ -1671,7 +1714,6 @@ export default function CareRoadApp() {
               {foodList.map((r, idx) => {
                 const open = openId === r.id;
                 const { score, conflict } = r.safety;
-                const st = visitStatus(r, region.name);
                 /* 실데이터 식당: TourAPI 상세(영업시간·쉬는날·주차·메뉴)와 병합 */
                 const det = r.pending ? detailMap[r.id] : null;
                 const info = r.info && {
@@ -1681,6 +1723,7 @@ export default function CareRoadApp() {
                   parking: det && det.parking,
                   tel: r.info.tel || (det && det.tel),
                 };
+                const st = visitStatus(info, region.name);
                 return (
                   <Card key={r.id} onClick={() => { const next = open ? null : r.id; setOpenId(next); if (next) { loadDetail(r); loadShare(r); } }}>
                     <div className="flex items-center gap-3">
@@ -1936,7 +1979,6 @@ export default function CareRoadApp() {
                                 ? "✓ 메뉴·알러지 정보 - 사장님 직접 등록 (검증 배지)"
                                 : "◌ 메뉴·알러지 정보 - 이용자 제보, 교차 검증 진행 중"}
                             </div>
-                            <div>✓ 위생등급·인증 변동 - 공공데이터 정기 자동 갱신</div>
                           </div>
                         </div>
 
@@ -1977,6 +2019,8 @@ export default function CareRoadApp() {
                 <div style={{ textAlign: "center", padding: 40, color: C.muted, fontSize: 14 }}>
                   {!region.demo && live.loading
                     ? <>TourAPI에서 이 지역 식당을 불러오는 중...</>
+                    : safeOnly && !region.demo
+                    ? <>알러지 정보가 확인된 식당이 아직 없어요.<br />필터를 끄면 미확인 식당을 볼 수 있어요.</>
                     : <>조건에 맞는 식당이 없어요.<br />필터를 조정해 보세요.</>}
                 </div>
               )}
@@ -1992,9 +2036,9 @@ export default function CareRoadApp() {
             </SectionTitle>
             {data.walks.length === 0 && (
               <Card style={{ textAlign: "center", padding: "34px 18px" }}>
-                <div style={{ fontSize: 14, fontWeight: 800 }}>이 지역 산책 코스는 준비 중이에요</div>
+                <div style={{ fontSize: 14, fontWeight: 800 }}>이 지역 산책 코스를 아직 받지 못했어요</div>
                 <div style={{ fontSize: 12, color: C.muted, marginTop: 5, lineHeight: 1.6 }}>
-                  두루누비 · 무장애 여행정보 연동 예정<br />강릉 · 경주 · 제주 데모 지역에서 체험할 수 있어요
+                  잠시 뒤에도 비어 있으면 등록된 코스가 없는 지역이에요<br />강릉 · 경주 · 제주 데모 지역에서 체험할 수 있어요
                 </div>
               </Card>
             )}
@@ -2007,7 +2051,9 @@ export default function CareRoadApp() {
               className={wide ? undefined : "flex flex-col gap-3"}
               style={wide ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" } : undefined}
             >
-              {(profile.mobility === "barrier" ? data.walks.filter((w) => w.barrierFree) : data.walks).map((w) => {
+              {(profile.mobility === "barrier" ? data.walks.filter((w) => w.barrierFree) : data.walks)
+                .slice().sort((a, b) => isHardWalk(profile, a) - isHardWalk(profile, b)) /* 무리한 코스는 뒤로 */
+                .map((w) => {
                 const wOpen = openWalk === w.id;
                 return (
                 <Card key={w.id} onClick={() => setOpenWalk(wOpen ? null : w.id)}>
@@ -2024,12 +2070,15 @@ export default function CareRoadApp() {
                         {w.len && <span className="flex items-center gap-1"><Footprints size={12} />{w.len}</span>}
                         {w.time && <span className="flex items-center gap-1"><Clock size={12} />{w.time}</span>}
                         {w.slope && <span>경사 {w.slope}</span>}
-                        {!w.len && !w.time && !w.slope && <span>접근성 확인 지점</span>}
+                        {!w.len && !w.time && !w.slope && <span>{w.barrierFree ? "접근성 확인 지점" : "거리·경사 정보 없음"}</span>}
                       </div>
                     </div>
                     <ChevronDown size={16} color={C.muted} style={{ transform: wOpen ? "rotate(180deg)" : "none", transition: "transform .25s", flexShrink: 0 }} />
                   </div>
                   <p style={{ fontSize: 13, color: C.ink, margin: "10px 0 8px", lineHeight: 1.5 }}>{w.note}</p>
+                  {isHardWalk(profile, w) && (
+                    <p style={{ fontSize: 12.5, fontWeight: 700, color: "#B45309", margin: "0 0 8px" }}>⚠️ 내 보행 수준에는 길거나 경사가 있는 코스예요</p>
+                  )}
                   <SourceBadge s={w.src} />
 
                   {wOpen && w.detail && (
@@ -2085,9 +2134,9 @@ export default function CareRoadApp() {
             </SectionTitle>
             {data.drives.length === 0 && (
               <Card style={{ textAlign: "center", padding: "34px 18px" }}>
-                <div style={{ fontSize: 14, fontWeight: 800 }}>이 지역 드라이브 코스는 준비 중이에요</div>
+                <div style={{ fontSize: 14, fontWeight: 800 }}>이 지역 드라이브 코스를 아직 받지 못했어요</div>
                 <div style={{ fontSize: 12, color: C.muted, marginTop: 5, lineHeight: 1.6 }}>
-                  연관관광지(티맵) 데이터 연동 예정<br />강릉 · 경주 · 제주 데모 지역에서 체험할 수 있어요
+                  잠시 뒤에도 비어 있으면 등록된 코스가 없는 지역이에요<br />강릉 · 경주 · 제주 데모 지역에서 체험할 수 있어요
                 </div>
               </Card>
             )}
@@ -2376,19 +2425,22 @@ export default function CareRoadApp() {
             )}
 
             <div style={{ background: C.bg, borderRadius: 18, padding: "16px 18px", marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 8 }}>🏥 질환 및 복용약</div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: C.ink, marginBottom: 8 }}>🏥 등록한 질환</div>
               {profile.diseases.map((d) => {
                 const info = DISEASES.find((x) => x.id === d);
                 return (
                   <div key={d} className="flex items-center justify-between" style={{ padding: "5px 0" }}>
                     <span style={{ fontSize: 16, fontWeight: 800 }}>{info.emoji} {info.label}</span>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: C.muted }}>{MEDS[d]}</span>
                   </div>
                 );
               })}
               {profile.diseases.length === 0 && (
                 <div style={{ fontSize: 14, color: C.muted }}>등록된 질환 없음</div>
               )}
+              {/* 복용약은 입력받지 않으므로 질환만 보고 짐작해 적지 않음 */}
+              <div style={{ fontSize: 13, color: C.ink, marginTop: 8, lineHeight: 1.5 }}>
+                💊 복용약은 등록되어 있지 않아요. 본인이나 보호자에게 확인해 주세요.
+              </div>
             </div>
 
             <button

@@ -108,7 +108,7 @@ export async function GET(request) {
         emoji: "🌳",
         len: null, time: null, slope: null,
         barrierFree: false,
-        note: "이 지역 자연 명소 - 가볍게 걷기 좋은 곳이에요",
+        note: "이 지역 자연 명소 - 거리·경사 정보는 아직 없어요",
         src: "tour",
         detail: {
           lat: Number(it.mapy) || null,
@@ -159,7 +159,7 @@ export async function GET(request) {
           emoji: "🌳",
           len: null, time: null, slope: null,
           barrierFree: false,
-          note: (it.addr1 ? "[" + it.addr1.split(" ").slice(0, 2).join(" ") + "] " : "") + "자연 명소 - 가볍게 걷기 좋은 곳이에요",
+          note: (it.addr1 ? "[" + it.addr1.split(" ").slice(0, 2).join(" ") + "] " : "") + "자연 명소 - 거리·경사 정보는 아직 없어요",
           src: "tour",
           detail: {
             lat: Number(it.mapy) || null,

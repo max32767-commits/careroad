@@ -66,16 +66,17 @@ export async function GET(request) {
     }
 
     // 2) 에어코리아: 시도 실시간 PM2.5 등급 (3 이상 = 나쁨 계열)
-    let pmBad = false;
+    let pmGrade = null; /* 1 좋음 ~ 4 매우 나쁨, 못 받으면 null */
     try {
       const airUrl =
         `https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getCtprvnRltmMesureDnsty` +
         `?serviceKey=${key}&returnType=json&numOfRows=1&pageNo=1&sidoName=${encodeURIComponent(sido)}&ver=1.0`;
       const airRes = await fetch(airUrl, { next: { revalidate: 1800 } });
       const airJson = await airRes.json();
-      const grade = Number(airJson?.response?.body?.items?.[0]?.pm25Grade || 1);
-      pmBad = grade >= 3;
+      const grade = Number(airJson?.response?.body?.items?.[0]?.pm25Grade);
+      if (grade >= 1 && grade <= 4) pmGrade = grade;
     } catch (_) {}
+    const pmBad = pmGrade != null && pmGrade >= 3;
 
     /* 새벽 3시 전에는 어제 02시 발표분을 쓰므로 지난 날짜는 제외 (offset 0 = 오늘) */
     const today = ymd(KST());
@@ -93,7 +94,7 @@ export async function GET(request) {
     const mid = await midForecast({ key, midLand, midTa, kst: KST() }).catch((e) => ({ days: [], reason: e?.message || "error" }));
     days.push(...mid.days);
 
-    return Response.json({ ok: true, region, days, pmBad, midOk: mid.days.length > 0, ...(mid.reason ? { midReason: mid.reason } : {}) });
+    return Response.json({ ok: true, region, days, pmBad, pmGrade, midOk: mid.days.length > 0, ...(mid.reason ? { midReason: mid.reason } : {}) });
   } catch (e) {
     return Response.json({ ok: false, reason: "fetch-failed" });
   }
