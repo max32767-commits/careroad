@@ -1,5 +1,5 @@
 import { svcKey } from "@/lib/apiKey";
-import { tourItems, tourJson } from "@/lib/tourApi";
+import { areaItems, tourItems, tourJson } from "@/lib/tourApi";
 import { ldongQuery } from "@/lib/regions";
 
 /* 산책 코스 프록시: 두루누비(걷기길) + 자연 명소 + 무장애 여행정보
@@ -8,11 +8,18 @@ import { ldongQuery } from "@/lib/regions";
    - 무장애 지점은 KorWithService2 (시군구 -> 시도 폴백, 지역명 표기)
    - 6시간 캐시 (빈 결과는 캐시하지 않음) */
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const strip = (s) => (s ? String(s).replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() : "");
 
-/* "강릉시"/"세종특별자치시" -> "강릉"/"세종" (두루누비 sigun 필드 매칭용) */
-const shortName = (s) => String(s || "").replace(/(특별자치시|특별자치도|광역시|특별시|시|군|구|도)$/, "");
+/* 두루누비 sigun은 "강원 강릉시"처럼 시도 약칭 + 시군구명
+   - 시도까지 맞춰 봄: "동구"·"서구"·"고성군"처럼 여러 시도에 있는 이름이 섞이지 않게
+   - "수원시 팔달구"는 시 이름으로 봄. 서울로 등록된 DMZ 길은 실제로는 강원 코스라 제외 */
+const inSidoOf = (it, sido) => {
+  const at = String(it.sigun || "").trim().split(/\s+/)[0];
+  return at.includes(sido) && !(sido === "서울" && /DMZ/.test(it.crsKorNm || ""));
+};
+const inSigunguOf = (it, sigungu) => String(it.sigun || "").trim().split(/\s+/)[1] === sigungu.split(" ")[0];
 
 const fmtHour = (min) => {
   const n = Number(min) || 0;
@@ -46,8 +53,8 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const areaCode = searchParams.get("areaCode");
   const sigunguCode = searchParams.get("sigunguCode") || "";
-  const sigungu = shortName(searchParams.get("sigungu"));
-  const sido = shortName(searchParams.get("sido"));
+  const sigungu = (searchParams.get("sigungu") || "").trim();
+  const sido = (searchParams.get("sido") || "").trim();
 
   const walks = [];
   let failed = false; /* 하위 조회가 하나라도 실패하면 최종 응답을 1분만 보관 */
@@ -55,15 +62,13 @@ export async function GET(request) {
 
   /* 공통: TourAPI areaBasedList2 (자연 명소 NA / 무장애) 조회 헬퍼 */
   const fetchArea = async (service, withSigungu, n, extraQs) => {
-    const areaQs = ldongQuery(areaCode, withSigungu ? sigunguCode : "");
-    if (!areaQs) return []; /* 지역을 모르면 전국 결과가 섞이지 않게 비움 */
-    const url =
-      `https://apis.data.go.kr/B551011/${service}/areaBasedList2` +
-      `?serviceKey=${key}&numOfRows=${n}&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
-      `&arrange=O&contentTypeId=12` + areaQs + (extraQs || "");
-    const res = await tourItems(url, 21600);
+    if (!ldongQuery(areaCode)) return []; /* 지역을 모르면 전국 결과가 섞이지 않게 비움 */
+    const res = await areaItems({
+      service, key, areaCode, sigunguCode: withSigungu ? sigunguCode : "", rows: n, extra: "&contentTypeId=12" + (extraQs || ""), ttl: 21600,
+    });
+    failed = failed || res.failed;
     /* 실패는 '자료 없음'이 아니므로 throw -> 이 단계의 시도 폴백까지 건너뜀 */
-    if (res.failed) { failed = true; throw new Error("upstream"); }
+    if (res.failed && !res.items.length) throw new Error("upstream");
     return res.items.filter((x) => x.title);
   };
 
@@ -71,9 +76,9 @@ export async function GET(request) {
   try {
     const all = await loadDurunubi(key);
     if (!all.length) failed = true; /* 전국 목록이 빌 수는 없음 */
-    const walking = all.filter((it) => !it.brdDiv || it.brdDiv === "DNWW");
-    let hit = sigungu ? walking.filter((it) => String(it.sigun || "").includes(sigungu)) : [];
-    if (!hit.length && sido) { hit = walking.filter((it) => String(it.sigun || "").includes(sido)); sidoFallback = true; }
+    const walking = sido ? all.filter((it) => (!it.brdDiv || it.brdDiv === "DNWW") && inSidoOf(it, sido)) : [];
+    let hit = sigungu ? walking.filter((it) => inSigunguOf(it, sigungu)) : [];
+    if (!hit.length) { hit = walking; sidoFallback = true; }
     hit.sort((a, b) => (Number(a.crsLevel) || 9) - (Number(b.crsLevel) || 9) || (parseFloat(a.crsDstnc) || 99) - (parseFloat(b.crsDstnc) || 99));
     for (const it of hit.slice(0, sidoFallback ? 4 : 6)) {
       const level = Number(it.crsLevel) || 0;
@@ -173,6 +178,6 @@ export async function GET(request) {
     } catch (_) {}
   }
 
-  if (!walks.length) return tourJson({ ok: false, reason: "empty" }, failed);
+  if (!walks.length) return tourJson({ ok: false, reason: failed ? "fetch-failed" : "empty" }, failed);
   return tourJson({ ok: true, count: walks.length, walks }, failed);
 }

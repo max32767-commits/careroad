@@ -16,14 +16,14 @@ export async function GET(request) {
     let doc = null;
     const addrRes = await fetch(
       "https://dapi.kakao.com/v2/local/search/address.json?query=" + encodeURIComponent(query),
-      { headers, next: { revalidate: 86400 } }
+      { headers, next: { revalidate: 86400 }, signal: AbortSignal.timeout(2500) }
     );
     if (addrRes.ok) doc = (await addrRes.json())?.documents?.[0] || null;
 
     if (!doc) {
       const kwRes = await fetch(
         "https://dapi.kakao.com/v2/local/search/keyword.json?query=" + encodeURIComponent(query),
-        { headers, next: { revalidate: 86400 } }
+        { headers, next: { revalidate: 86400 }, signal: AbortSignal.timeout(2500) }
       );
       if (kwRes.ok) doc = (await kwRes.json())?.documents?.[0] || null;
     }

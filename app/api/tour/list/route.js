@@ -1,11 +1,12 @@
 import { svcKey } from "@/lib/apiKey";
-import { tourItems, tourJson } from "@/lib/tourApi";
+import { areaItems, tourJson } from "@/lib/tourApi";
 import { ldongQuery } from "@/lib/regions";
 
 /* TourAPI(KorService2) areaBasedList2 프록시
    - contentTypeId=39(음식점) / 14(문화시설·실내코스) 등
    - 30분 캐시 (빈 결과는 캐시하지 않음), 실패 시 { ok:false } -> 클라이언트는 데모/빈 상태 유지 */
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /* 음식점 분류 -> 앱 카테고리 매핑
    - 새 분류체계(lclsSystm3) 우선, 비어 있으면 예전 cat3 사용 */
@@ -40,7 +41,7 @@ async function kakaoEnrich(list, kakaoKey) {
           (it.lng && it.lat ? `&x=${it.lng}&y=${it.lat}&radius=500&sort=distance` : "");
         const res = await fetch(url, {
           headers: { Authorization: "KakaoAK " + kakaoKey },
-          next: { revalidate: 1800 },
+          next: { revalidate: 1800 }, signal: AbortSignal.timeout(2500),
         });
         if (!res.ok) return;
         const docs = (await res.json())?.documents || [];
@@ -66,17 +67,13 @@ export async function GET(request) {
   const sigunguCode = searchParams.get("sigunguCode");
   const contentTypeId = searchParams.get("contentTypeId") || "39";
   const numOfRows = Math.min(Number(searchParams.get("numOfRows")) || 20, 50);
-  const areaQs = ldongQuery(areaCode, sigunguCode);
-  if (!areaQs) return Response.json({ ok: false, reason: "no-area" });
+  if (!ldongQuery(areaCode)) return Response.json({ ok: false, reason: "no-area" });
 
   try {
-    const url =
-      `https://apis.data.go.kr/B551011/KorService2/areaBasedList2` +
-      `?serviceKey=${svcKey(key)}&numOfRows=${numOfRows}&pageNo=1` +
-      `&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
-      `&arrange=O&contentTypeId=${contentTypeId}` + areaQs;
-    const { items, failed } = await tourItems(url, 1800);
-    if (failed) return tourJson({ ok: false, reason: "fetch-failed" }, true);
+    const { items, failed } = await areaItems({
+      key: svcKey(key), areaCode, sigunguCode, rows: numOfRows, extra: `&contentTypeId=${encodeURIComponent(contentTypeId)}`, ttl: 1800,
+    });
+    if (failed && !items.length) return tourJson({ ok: false, reason: "fetch-failed" }, true);
 
     const list = items
       .filter((it) => it.contentid && it.title)
@@ -97,7 +94,7 @@ export async function GET(request) {
       await kakaoEnrich(list, kakaoKey);
     }
 
-    return tourJson({ ok: true, contentTypeId, count: list.length, list });
+    return tourJson({ ok: true, contentTypeId, count: list.length, list }, failed);
   } catch (e) {
     return Response.json({ ok: false, reason: "fetch-failed" });
   }

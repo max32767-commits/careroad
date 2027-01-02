@@ -5,6 +5,7 @@ import { tourItems, tourJson } from "@/lib/tourApi";
    - 음식점(39): 영업시간·쉬는날·주차·대표/취급메뉴
    - 1시간 캐시 (상세정보는 자주 안 바뀜, 빈 결과는 캐시하지 않음) */
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const strip = (s) => (s ? String(s).replace(/<br\s*\/?>/gi, " · ").replace(/<[^>]+>/g, "").trim() || null : null);
 
@@ -29,7 +30,7 @@ export async function GET(request) {
     const failed = commonRes.failed || introRes.failed;
     const common = commonRes.items[0] || null;
     const intro = introRes.items[0] || null;
-    if (!common && !intro) return tourJson({ ok: false, reason: "empty" }, failed);
+    if (!common && !intro) return tourJson({ ok: false, reason: failed ? "fetch-failed" : "empty" }, failed);
 
     /* 취급메뉴: "메뉴A / 메뉴B" 류 문자열 -> 배열 */
     const treat = strip(intro?.treatmenu);

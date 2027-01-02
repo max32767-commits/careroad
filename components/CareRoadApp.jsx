@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { DEMO_REGIONS, SIDO_INFO } from "@/lib/regions";
 
@@ -163,7 +163,9 @@ const CONGESTION_DEFAULT = { high: [12, 13, 18], note: "점심·저녁 피크(12
 const RANGE_RE = /(\d{1,2}):(\d{2})\s*[~\-–]\s*(?:익일|다음\s?날)?\s*(\d{1,2}):(\d{2})/g;
 const BREAK_RE = /(?:브레이크|준비\s?시간)[^\d]*(\d{1,2})(?::(\d{2}))?\s*(?:시)?\s*[~\-–]\s*(\d{1,2})(?::(\d{2}))?/;
 const LABELED_BREAK_RE = /(?:브레이크\s?타임|브레이크|준비\s?시간)\s*\(([^)\d]*)\)\s*\d{1,2}:\d{2}\s*[~\-–]\s*\d{1,2}:\d{2}/g;
-const DAY_RE = /평일|주중|주말|매일|공휴일|[월화수목금토일](?:요일)?\s*[~\-–]\s*[월화수목금토일](?:요일)?(?![가-힣])|[월화수목금토일]요일|(?<![가-힣])[월화수목금토일](?=\s*\d{1,2}:)/g;
+const DAY_RE = /평일|주중|주말|매일|공휴일|[월화수목금토일](?:요일)?\s*[~\-–]\s*[월화수목금토일](?:요일)?(?![가-힣])|[월화수목금토일]요일|(?:^|[^가-힣])[월화수목금토일](?=\s*\d{1,2}:)/g;
+/* 쉬는날 문구의 요일: "월요일", "월, 화", "토~일". "월 2회"·"1일"·"당일"은 요일이 아님 */
+const CLOSED_DAY_RE = /(?:^|[^가-힣\d])([월화수목금토일](?:요일)?(?:\s*~\s*[월화수목금토일](?:요일)?)?)(?![가-힣]|\s*(?:\d|중))/g;
 const DAYS = "일월화수목금토";
 
 /* 요일 표시(평일, 월~금, 토요일 등)가 오늘에 해당하는지 */
@@ -205,15 +207,17 @@ function visitStatus(info, regionName) {
   const at = (h, m) => Number(h) * 60 + Number(m || 0);
   const hours = (info && info.hours) || "";
   const closed = (info && info.closed) || "";
-  if (closed.includes("일월화수목금토"[now.getUTCDay()] + "요일")) return { dot: "⚫", t: "오늘 쉬는 날일 수 있어요", color: "#6B7280" };
-  const todayHours = hoursOfDay(hours, now.getUTCDay());
+  const dow = now.getUTCDay();
+  if (closed.includes(DAYS[dow] + "요일") || [...closed.matchAll(CLOSED_DAY_RE)].some((m) => coversDay(m[1], dow))) return { dot: "⚫", t: "오늘 쉬는 날일 수 있어요", color: "#6B7280" };
+  const todayHours = hoursOfDay(hours, dow);
   if (!todayHours) return { dot: "⚪", t: "영업시간 확인 전", color: "#6B7280" };
   const b = todayHours.match(BREAK_RE);
   const ranges = [...todayHours.replace(BREAK_RE, "").matchAll(RANGE_RE)];
-  if (!ranges.length) return /휴무/.test(todayHours)
+  const allDay = !ranges.length && /24\s*시간/.test(todayHours);
+  if (!ranges.length && !allDay) return /휴무/.test(todayHours)
     ? { dot: "⚫", t: "오늘 쉬는 날일 수 있어요", color: "#6B7280" }
     : { dot: "⚪", t: "영업시간 확인 전", color: "#6B7280" };
-  const isOpen = ranges.some((m) => { /* 점심·저녁으로 나뉜 영업시간도 봄 */
+  const isOpen = allDay || ranges.some((m) => { /* 점심·저녁으로 나뉜 영업시간도 봄 */
     const open = at(m[1], m[2]), close = at(m[3], m[4]);
     return close > open ? min >= open && min < close : min >= open || min < close; /* 자정을 넘기는 영업 */
   });
@@ -361,7 +365,7 @@ const INDOOR = [
 
 /* 비·눈·미세먼지가 없어도 낮 최고기온이 0도 이하면 추위로 봄 */
 const tempNum = (t) => { const n = parseInt(t, 10); return Number.isNaN(n) ? null : n; };
-const sceneOf = (day) => (day.w === "sunny" && tempNum(day.temp) != null && tempNum(day.temp) <= 0 ? "cold" : day.w);
+const sceneOf = (day) => (day.w === "sunny" && tempNum(day.temp) != null && tempNum(day.temp) <= 0 ? "cold" : WEATHER[day.w] ? day.w : "sunny");
 
 /* 에어코리아 PM2.5 등급 - 측정값을 받은 경우에만 표시 */
 const PM_LABEL = { 1: "좋음", 2: "보통", 3: "나쁨", 4: "매우 나쁨" };
@@ -814,6 +818,24 @@ const SectionTitle = ({ emoji, children, sub }) => (
   </div>
 );
 
+/* 조회 공용: 공공 API가 잠시 막힌 경우에만 3초, 8초 뒤 다시 시도. 끝내 안 되면 마지막 응답(또는 null) */
+async function getJson(url, alive = () => true, good = (d) => d.ok) {
+  let last = null;
+  for (const wait of [0, 3000, 8000]) {
+    if (wait) await new Promise((done) => setTimeout(done, wait));
+    if (!alive()) return last;
+    try { last = (await (await fetch(url)).json()) || last; } catch (_) {}
+    if (last && (good(last) || (!last.ok && last.reason !== "fetch-failed"))) return last;
+  }
+  return last;
+}
+
+/* 전화번호 칸에 번호가 여러 개면 첫 번호만 */
+const firstTel = (s) => {
+  const m = String(s || "").match(/\d{2,4}[)\-.\s]*\d{3,4}[\-.\s]*\d{4}|1\d{3}[\-\s]?\d{4}/);
+  return m ? m[0].replace(/\D/g, "") : "";
+};
+
 /* ================= 메인 앱 ================= */
 export default function CareRoadApp() {
   const wide = useIsWide();
@@ -829,8 +851,10 @@ export default function CareRoadApp() {
   const [sheetSido, setSheetSido] = useState(null);
   const [sigunguList, setSigunguList] = useState([]);
   const [sheetLoading, setSheetLoading] = useState(false);
+  const [opening, setOpening] = useState(null); /* 좌표를 확인 중인 시군구 이름 */
+  const sheetReq = useRef(0); /* 늦게 온 이전 선택의 응답을 버리기 위한 번호 */
   /* 실데이터 지역용 라이브 데이터 (P2 단계별로 채워짐) */
-  const [live, setLiveData] = useState({ restaurants: [], walks: [], drives: [], indoor: [], infra: null, loading: false });
+  const [live, setLiveData] = useState({ restaurants: [], walks: [], drives: [], indoor: [], infra: null, loading: false, failed: false });
   const [catFilter, setCatFilter] = useState("전체");
   const [openId, setOpenId] = useState(null);
   const [openWalk, setOpenWalk] = useState(null);
@@ -882,8 +906,7 @@ export default function CareRoadApp() {
       region: region.name, lat: String(region.lat || ""), lon: String(region.lon || ""),
       sido: region.sido || "", areaCode: String(region.areaCode || ""), sigungu: region.name,
     });
-    fetch("/api/live?" + q.toString())
-      .then((r) => r.json())
+    getJson("/api/live?" + q.toString(), () => alive, (d) => d.ok && d.shortOk !== false)
       .then((d) => {
         if (!alive || !d?.ok || !d.days?.length) return;
         setPmGrade(d.pmGrade || null);
@@ -903,9 +926,9 @@ export default function CareRoadApp() {
   useEffect(() => {
     if (region.demo) return;
     let alive = true;
-    setLiveData({ restaurants: [], indoor: [], infra: null, walks: [], drives: [], loading: true });
+    setLiveData({ restaurants: [], indoor: [], infra: null, walks: [], drives: [], loading: true, failed: false });
     const base = "/api/tour/list?areaCode=" + region.areaCode + "&sigunguCode=" + (region.sigunguCode || "");
-    const j = (u) => fetch(u).then((r) => r.json()).catch(() => null);
+    const j = (u) => getJson(u, () => alive);
 
     /* 1) 식당 (핵심) - 도착 즉시 표시 */
     j(base + "&contentTypeId=39&numOfRows=20").then((food) => {
@@ -918,7 +941,7 @@ export default function CareRoadApp() {
         certs: [], features: [], menus: [], walkId: null,
         info: { addr: it.addr, tel: it.tel, hours: null, closed: null, price: null },
       }));
-      setLiveData((p) => ({ ...p, restaurants, loading: false }));
+      setLiveData((p) => ({ ...p, restaurants, loading: false, failed: !(food && food.ok) }));
     });
 
     /* 2) 실내 문화시설 */
@@ -957,11 +980,9 @@ export default function CareRoadApp() {
   /* 실데이터 식당 상세(영업시간·쉬는날·주차·메뉴) - 카드 펼침 시 1회 로드 */
   const [detailMap, setDetailMap] = useState({});
   const loadDetail = (r) => {
-    if (!r.pending || detailMap[r.id]) return;
-    fetch("/api/tour/detail?contentId=" + r.id + "&contentTypeId=39")
-      .then((res) => res.json())
-      .then((d) => { if (d && d.ok) setDetailMap((m) => ({ ...m, [r.id]: d })); })
-      .catch(() => {});
+    if (!r.pending || (detailMap[r.id] && !detailMap[r.id].failed)) return;
+    getJson("/api/tour/detail?contentId=" + r.id + "&contentTypeId=39")
+      .then((d) => setDetailMap((m) => ({ ...m, [r.id]: d && d.ok ? d : { failed: true } }))); /* 실패하면 카드를 다시 열 때 재조회 */
   };
 
   /* ---------- 이웃 공유 안심정보 (P3, Supabase) ----------
@@ -1031,40 +1052,42 @@ export default function CareRoadApp() {
   useEffect(() => {
     if (!regionSheet || sidoList.length) return;
     setSheetLoading(true);
-    fetch("/api/tour/areas")
-      .then((r) => r.json())
+    getJson("/api/tour/areas")
       .then((d) => { if (d?.ok) setSidoList(d.list); })
-      .catch(() => {})
       .finally(() => setSheetLoading(false));
   }, [regionSheet, sidoList.length]);
 
   /* 지역 시트: 시도 선택 -> 시군구 목록 로드 */
   const openSido = (s) => {
+    const req = ++sheetReq.current;
+    const mine = () => req === sheetReq.current;
     setSheetSido(s);
     setSigunguList([]);
+    setOpening(null);
     setSheetLoading(true);
-    fetch("/api/tour/areas?areaCode=" + s.code)
-      .then((r) => r.json())
-      .then((d) => { if (d?.ok) setSigunguList(d.list); })
-      .catch(() => {})
-      .finally(() => setSheetLoading(false));
+    getJson("/api/tour/areas?areaCode=" + s.code, mine)
+      .then((d) => { if (mine() && d?.ok) setSigunguList(d.list); })
+      .finally(() => { if (mine()) setSheetLoading(false); });
   };
 
   /* 시군구 확정 -> 실데이터 지역으로 전환
      지오코딩(보통 0.2~0.3초)을 먼저 끝내고 region을 한 번만 변경
      -> 좌표 정밀화로 인한 전체 API 이중 호출 제거 (지역 변경 체감속도 개선) */
   const selectSigungu = async (sg) => {
+    const req = ++sheetReq.current;
     const sido = SIDO_INFO[sheetSido.code] || {};
-    const full = sheetSido.name + " " + sg.name;
-    setRegionSheet(false); setSheetSido(null); setSigunguList([]);
-    setOpenId(null); setCatFilter("전체");
+    const full = sg.name === sheetSido.name ? sg.name : sheetSido.name + " " + sg.name; /* 세종은 시군구가 없음 */
+    setOpening(sg.name);
     let lat = sido.lat, lon = sido.lon;
     try {
-      /* 1.2초 제한 - 지오코딩이 늦으면 시도 대표좌표로 바로 진행 */
-      const opts = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(1200) } : {};
+      /* 4초 제한 - 지오코딩이 늦으면 시도 대표좌표로 바로 진행 */
+      const opts = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(4000) } : {};
       const d = await fetch("/api/local/geocode?query=" + encodeURIComponent(full), opts).then((r) => r.json());
       if (d && d.ok) { lat = d.lat; lon = d.lon; }
     } catch (_) {}
+    if (req !== sheetReq.current) return; /* 그사이 다른 지역을 골랐거나 창을 닫음 */
+    closeSheet();
+    setOpenId(null); setCatFilter("전체");
     setRegion({
       name: sg.name, full, demo: false,
       areaCode: sheetSido.code, sigunguCode: sg.code,
@@ -1072,7 +1095,7 @@ export default function CareRoadApp() {
     });
   };
 
-  const closeSheet = () => { setRegionSheet(false); setSheetSido(null); setSigunguList([]); };
+  const closeSheet = () => { sheetReq.current++; setRegionSheet(false); setSheetSido(null); setSigunguList([]); setOpening(null); setSheetLoading(false); };
 
   /* 내비 경로 열기: 모바일이면 티맵 앱 딥링크 시도 -> 미설치 시 카카오맵 웹 폴백, PC는 카카오맵
      dest: { name, lat?, lng? } (좌표 없으면 카카오맵 검색으로) */
@@ -1461,9 +1484,9 @@ export default function CareRoadApp() {
             {!topPick && (
               <Card style={{ marginBottom: 14, textAlign: "center", padding: "28px 18px" }}>
                 <div style={{ fontSize: 14, fontWeight: 800, color: C.ink }}>
-                  {live.loading ? "이 지역 식당을 불러오는 중..." : "이 지역 식당 데이터를 준비 중이에요"}
+                  {live.loading ? "이 지역 식당을 불러오는 중..." : live.failed ? "식당 정보를 받지 못했어요" : "이 지역 식당 데이터를 준비 중이에요"}
                 </div>
-                <div style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>TourAPI 실데이터 연동 지역</div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 5 }}>{live.failed ? "잠시 뒤 지역을 다시 선택해 주세요" : "TourAPI 실데이터 연동 지역"}</div>
               </Card>
             )}
 
@@ -1849,6 +1872,9 @@ export default function CareRoadApp() {
                             {r.pending && !info.hours && !det && (
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>영업시간·쉬는날 불러오는 중...</div>
                             )}
+                            {r.pending && !info.hours && !info.closed && det && (
+                              <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>{det.failed ? "영업시간 정보를 받지 못했어요" : "등록된 영업시간 정보가 없어요"} · 전화로 확인해 주세요</div>
+                            )}
                             {info.parking && (
                               <div className="flex items-start gap-2" style={{ fontSize: 12.5, color: C.ink, marginTop: 6, lineHeight: 1.5 }}>
                                 <Car size={13} color={C.muted} style={{ marginTop: 2, flexShrink: 0 }} />
@@ -1863,9 +1889,9 @@ export default function CareRoadApp() {
                             )}
                             <div className="flex gap-2" style={{ marginTop: 11 }}>
                               <button
-                                onClick={() => { if (info.tel) window.location.href = "tel:" + String(info.tel).replace(/[^0-9+]/g, ""); }}
+                                onClick={() => { if (firstTel(info.tel)) window.location.href = "tel:" + firstTel(info.tel); }}
                                 className="flex-1 flex items-center justify-center gap-1"
-                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: info.tel ? C.ink : C.muted, cursor: info.tel ? "pointer" : "default", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
+                                style={{ height: 40, borderRadius: 12, border: "none", background: "#FFFFFF", fontFamily: FONT, fontSize: 12.5, fontWeight: 800, color: firstTel(info.tel) ? C.ink : C.muted, cursor: firstTel(info.tel) ? "pointer" : "default", boxShadow: "0 1px 4px rgba(23,27,33,0.06)" }}
                               >
                                 <Phone size={13} color={C.primary} /> 전화
                               </button>
@@ -2062,6 +2088,8 @@ export default function CareRoadApp() {
                 <div style={{ textAlign: "center", padding: 40, color: C.muted, fontSize: 14 }}>
                   {!region.demo && live.loading
                     ? <>TourAPI에서 이 지역 식당을 불러오는 중...</>
+                    : !region.demo && live.failed
+                    ? <>식당 정보를 받지 못했어요.<br />잠시 뒤 지역을 다시 선택해 주세요.</>
                     : safeOnly && !region.demo
                     ? <>알러지 정보가 확인된 식당이 아직 없어요.<br />필터를 끄면 미확인 식당을 볼 수 있어요.</>
                     : <>조건에 맞는 식당이 없어요.<br />필터를 조정해 보세요.</>}
@@ -2085,9 +2113,15 @@ export default function CareRoadApp() {
                 </div>
               </Card>
             )}
-            {wx.outdoor !== "all" && (
-              <div style={{ background: TONE[wx.tone].bg, borderRadius: 14, padding: "11px 14px", marginBottom: 14, fontSize: 12.5, fontWeight: 700, color: TONE[wx.tone].fg, lineHeight: 1.5 }}>
-                {wx.emoji} 오늘은 {wx.label} - 야외 산책보다 실내 걷기를 권해요. 추천 탭에서 실내 대체 코스를 확인하세요.
+            {profile.mobility === "barrier" && data.walks.length > 0 && !data.walks.some((w) => w.barrierFree) && (
+              <Card style={{ textAlign: "center", padding: "34px 18px" }}>
+                <div style={{ fontSize: 14, fontWeight: 800 }}>무장애로 확인된 산책 코스가 아직 없어요</div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 5, lineHeight: 1.6 }}>추천 탭에서 실내 코스를 확인해 보세요</div>
+              </Card>
+            )}
+            {wxToday.outdoor !== "all" && (
+              <div style={{ background: TONE[wxToday.tone].bg, borderRadius: 14, padding: "11px 14px", marginBottom: 14, fontSize: 12.5, fontWeight: 700, color: TONE[wxToday.tone].fg, lineHeight: 1.5 }}>
+                {wxToday.emoji} 오늘은 {wxToday.label} - 야외 산책보다 실내 걷기를 권해요. 추천 탭에서 실내 대체 코스를 확인하세요.
               </div>
             )}
             <div
@@ -2137,7 +2171,7 @@ export default function CareRoadApp() {
                         <div style={{ marginTop: 10 }}>
                           <MapView
                             center={[w.detail.lat, w.detail.lng]} zoom={15} height={170}
-                            markers={[{ lat: w.detail.lat, lng: w.detail.lng, label: w.name, sub: "시작점 · " + w.len }]}
+                            markers={[{ lat: w.detail.lat, lng: w.detail.lng, label: w.name, sub: w.len ? "시작점 · " + w.len : "위치" }]}
                           />
                         </div>
                       )}
@@ -2373,18 +2407,24 @@ export default function CareRoadApp() {
               <>
                 <div className="flex items-center gap-2" style={{ marginBottom: 14 }}>
                   <button
-                    onClick={() => { setSheetSido(null); setSigunguList([]); }}
+                    onClick={() => { sheetReq.current++; setSheetSido(null); setSigunguList([]); setOpening(null); setSheetLoading(false); }}
                     style={{ background: C.bg, border: "none", borderRadius: 999, width: 32, height: 32, cursor: "pointer", fontFamily: FONT, fontSize: 15, fontWeight: 800, color: C.ink }}
                   >
                     ←
                   </button>
                   <div>
                     <div style={{ fontSize: 17, fontWeight: 800 }}>{sheetSido.name}</div>
-                    <div style={{ fontSize: 11.5, color: C.muted }}>시·군·구를 선택하세요</div>
+                    <div style={{ fontSize: 11.5, color: C.muted }}>{opening ? opening + " 여는 중..." : "시·군·구를 선택하세요"}</div>
                   </div>
                 </div>
                 {sheetLoading && (
                   <div style={{ textAlign: "center", padding: 20, color: C.muted, fontSize: 13 }}>시군구 목록 불러오는 중...</div>
+                )}
+                {!sheetLoading && !sigunguList.length && (
+                  <div style={{ textAlign: "center", padding: 20, color: C.muted, fontSize: 12.5, lineHeight: 1.6 }}>
+                    시군구 목록을 받지 못했어요.<br />
+                    <button onClick={() => openSido(sheetSido)} style={{ marginTop: 10, padding: "10px 16px", borderRadius: 12, border: "none", background: C.gradSoft, color: C.primary, fontFamily: FONT, fontSize: 13, fontWeight: 800, cursor: "pointer" }}>다시 불러오기</button>
+                  </div>
                 )}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
                   {sigunguList.map((sg) => (

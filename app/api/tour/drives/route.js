@@ -6,8 +6,9 @@ import { tourItems, tourJson } from "@/lib/tourApi";
      -> 카카오 coord2regioncode로 지역 중심좌표를 법정동 코드로 변환
    - 기준 관광지별 연관 상위 관광지를 묶어 드라이브 코스로 조립
    - 6시간 캐시 (빈 결과는 캐시하지 않음)
-   - 카카오 키 없거나 실패 시 { ok:false } -> 클라이언트는 '준비 중' 유지 */
+   - 카카오 키가 없거나 법정동 코드를 못 받으면 아래의 위치 기반 동선으로 대신함 */
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /* 데이터 반영 지연 고려: 2달 전 기준연월부터 시도 */
 function baseYmCandidates() {
@@ -24,7 +25,6 @@ export async function GET(request) {
   const key = svcKey(process.env.TOUR_API_KEY || process.env.DATA_GO_KEY);
   const kakaoKey = process.env.KAKAO_REST_KEY;
   if (!key) return Response.json({ ok: false, reason: "no-key" });
-  if (!kakaoKey) return Response.json({ ok: false, reason: "no-kakao" });
 
   const { searchParams } = new URL(request.url);
   const lat = Number(searchParams.get("lat"));
@@ -33,25 +33,23 @@ export async function GET(request) {
 
   try {
     /* 1) 좌표 -> 법정동 시군구 코드 */
-    const geoRes = await fetch(
-      `https://dapi.kakao.com/v2/local/geo/coord2regioncode.json?x=${lon}&y=${lat}`,
-      { headers: { Authorization: "KakaoAK " + kakaoKey }, next: { revalidate: 86400 } }
-    );
-    if (!geoRes.ok) return Response.json({ ok: false, reason: "geo-failed" });
-    const geoJson = await geoRes.json();
-    const bcode = (geoJson?.documents || []).find((d) => d.region_type === "B")?.code;
-    if (!bcode) return Response.json({ ok: false, reason: "no-bcode" });
-    const areaCd = bcode.slice(0, 2);
-    const signguCd = bcode.slice(0, 5);
+    let bcode = null;
+    try {
+      const geoRes = kakaoKey && await fetch(
+        `https://dapi.kakao.com/v2/local/geo/coord2regioncode.json?x=${lon}&y=${lat}`,
+        { headers: { Authorization: "KakaoAK " + kakaoKey }, next: { revalidate: 86400 }, signal: AbortSignal.timeout(4000) }
+      );
+      if (geoRes && geoRes.ok) bcode = ((await geoRes.json())?.documents || []).find((d) => d.region_type === "B")?.code;
+    } catch (_) {}
 
     /* 2) 연관관광지 조회 (기준연월 폴백) */
     let items = [];
-    let failed = false;
-    for (const baseYm of baseYmCandidates()) {
+    let failed = !bcode;
+    for (const baseYm of bcode ? baseYmCandidates() : []) {
       const url =
         `https://apis.data.go.kr/B551011/TarRlteTarService1/areaBasedList1` +
         `?serviceKey=${key}&numOfRows=60&pageNo=1&MobileOS=ETC&MobileApp=CareRoad&_type=json` +
-        `&baseYm=${baseYm}&areaCd=${areaCd}&signguCd=${signguCd}`;
+        `&baseYm=${baseYm}&areaCd=${bcode.slice(0, 2)}&signguCd=${bcode.slice(0, 5)}`;
       const res = await tourItems(url, 21600);
       const list = res.items.filter((it) => it.tAtsNm && it.rlteTatsNm);
       if (list.length) { items = list; break; }
@@ -67,7 +65,7 @@ export async function GET(request) {
       const locRes = await tourItems(locUrl, 21600);
       failed = failed || locRes.failed;
       const spots = locRes.items.filter((s) => s.title);
-      if (!spots.length) return tourJson({ ok: false, reason: "empty" }, failed);
+      if (!spots.length) return tourJson({ ok: false, reason: failed ? "fetch-failed" : "empty" }, failed);
 
       const fmtKm = (m) => { const km = Number(m) / 1000; return Number.isNaN(km) ? null : km.toFixed(1) + "km"; };
       const drives = [];

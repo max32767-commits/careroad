@@ -4,6 +4,7 @@
    - 일부 API는 XML만 지원 -> JSON 시도 후 XML 폴백 파싱
    - 실패 시 { ok:false } -> 클라이언트는 안내 문구 표시 */
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 import { svcKey } from "@/lib/apiKey";
 import { unstable_cache } from "next/cache";
@@ -218,7 +219,7 @@ export async function GET(request) {
   const failed = Object.entries({ pharmacy, er, hospital }).filter(([, r]) => r.error).map(([name, r]) => name + ":" + r.error);
   const allOk = failed.length === 0;
   return Response.json(
-    ok ? { ok: true, infra, ...(failed.length ? { failed } : {}) } : { ok: false, reason: "empty", failed },
-    { headers: { "Cache-Control": allOk ? "public, s-maxage=1800, stale-while-revalidate=600" : "public, s-maxage=60" } }
+    ok ? { ok: true, infra, ...(failed.length ? { failed } : {}) } : { ok: false, reason: allOk ? "empty" : "fetch-failed", failed },
+    { headers: { "Cache-Control": allOk ? "public, s-maxage=1800, stale-while-revalidate=600" : ok ? "public, s-maxage=60" : "no-store" } }
   );
 }
