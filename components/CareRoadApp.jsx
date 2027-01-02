@@ -160,8 +160,37 @@ const CONGESTION_DEFAULT = { high: [12, 13, 18], note: "점심·저녁 피크(12
 
 /* 지금 가면? 신호등 - 확인된 영업시간·휴무일에 일반적인 식사 피크를 더해 안내
    영업시간을 모르면 한산하다고 단정하지 않음 (실데이터 식당은 카드를 펼치면 상세 영업시간이 채워짐) */
-const HOURS_RE = /(\d{1,2}):(\d{2})\s*[~\-–]\s*(?:익일|다음\s?날)?\s*(\d{1,2}):(\d{2})/;
+const RANGE_RE = /(\d{1,2}):(\d{2})\s*[~\-–]\s*(?:익일|다음\s?날)?\s*(\d{1,2}):(\d{2})/g;
 const BREAK_RE = /(?:브레이크|준비\s?시간)[^\d]*(\d{1,2})(?::(\d{2}))?\s*(?:시)?\s*[~\-–]\s*(\d{1,2})(?::(\d{2}))?/;
+const DAY_RE = /평일|주중|주말|매일|공휴일|[월화수목금토일](?:요일)?\s*[~\-–]\s*[월화수목금토일](?:요일)?(?![가-힣])|[월화수목금토일]요일/g;
+const DAYS = "일월화수목금토";
+
+/* "평일 11:00~14:30 / 주말 11:00~19:30"처럼 요일별로 다른 영업시간에서 오늘 몫만 고름 (모르면 null) */
+function hoursOfDay(hours, dow) {
+  if (/하절기|동절기|여름|겨울|\d\s*월/.test(hours)) return null;
+  const labels = [...hours.matchAll(DAY_RE)];
+  if (!labels.length) return hours;
+  const covers = (l) => {
+    if (l === "매일") return true;
+    if (l === "평일" || l === "주중") return dow >= 1 && dow <= 5;
+    if (l === "주말") return dow === 0 || dow === 6;
+    if (l === "공휴일") return false;
+    const d = [...l.replace(/요일/g, "")].filter((c) => DAYS.includes(c)).map((c) => DAYS.indexOf(c));
+    if (d.length === 1) return d[0] === dow;
+    return d[0] <= d[1] ? dow >= d[0] && dow <= d[1] : dow >= d[0] || dow <= d[1]; /* 월~일처럼 한 주를 넘는 경우 */
+  };
+  let on = false;
+  let picked = null;
+  labels.forEach((m, i) => {
+    const text = hours.slice(m.index + m[0].length, labels[i + 1] ? labels[i + 1].index : undefined);
+    on = on || covers(m[0]);
+    if (!/\d|휴무/.test(text)) return; /* "토요일, 일요일 11:00~"는 이름을 묶어서 봄 */
+    if (on) picked = text;
+    on = false;
+  });
+  return picked;
+}
+
 function visitStatus(info, regionName) {
   const now = new Date(Date.now() + 9 * 3600 * 1000); /* 한국 시각 */
   const min = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -169,12 +198,18 @@ function visitStatus(info, regionName) {
   const hours = (info && info.hours) || "";
   const closed = (info && info.closed) || "";
   if (closed.includes("일월화수목금토"[now.getUTCDay()] + "요일")) return { dot: "⚫", t: "오늘 쉬는 날일 수 있어요", color: "#6B7280" };
-  const m = hours.match(HOURS_RE);
-  if (!m) return { dot: "⚪", t: "영업시간 확인 전", color: "#6B7280" };
-  const open = at(m[1], m[2]), close = at(m[3], m[4]);
-  const isOpen = close > open ? min >= open && min < close : min >= open || min < close; /* 자정을 넘기는 영업 */
+  const todayHours = hoursOfDay(hours, now.getUTCDay());
+  if (!todayHours) return { dot: "⚪", t: "영업시간 확인 전", color: "#6B7280" };
+  const b = todayHours.match(BREAK_RE);
+  const ranges = [...todayHours.replace(BREAK_RE, "").matchAll(RANGE_RE)];
+  if (!ranges.length) return /휴무/.test(todayHours)
+    ? { dot: "⚫", t: "오늘 쉬는 날일 수 있어요", color: "#6B7280" }
+    : { dot: "⚪", t: "영업시간 확인 전", color: "#6B7280" };
+  const isOpen = ranges.some((m) => { /* 점심·저녁으로 나뉜 영업시간도 봄 */
+    const open = at(m[1], m[2]), close = at(m[3], m[4]);
+    return close > open ? min >= open && min < close : min >= open || min < close; /* 자정을 넘기는 영업 */
+  });
   if (!isOpen) return { dot: "⚫", t: "지금 영업시간 아님", color: "#6B7280" };
-  const b = hours.match(BREAK_RE);
   if (b && min >= at(b[1], b[2]) && min < at(b[3], b[4])) return { dot: "🔴", t: "브레이크타임", color: "#EF4444" };
   const cong = CONGESTION[regionName] || CONGESTION_DEFAULT;
   if (cong.high.includes(now.getUTCHours())) return { dot: "🟡", t: "붐빌 시간 - 피크 회피 추천", color: "#F59E0B" };
@@ -599,7 +634,7 @@ function buildPlan(profile, scored, seed, wKey, pace, data) {
   const indoorSlot3 = indoorB && { time: "12:40", emoji: indoorB.emoji, title: "실내 걷기 · " + indoorB.name, sub: indoorB.sub, note: "🩸 식후엔 실내에서라도 가볍게 걸어요", bg: "#EAF3FF" };
   const slot1 =
     w.outdoor === "all"
-      ? (useWalk(morning) ? { time: "09:30", emoji: morning.emoji, title: (isVagueWalk(morning) ? "아침 산책 · " : "가벼운 아침 산책 · ") + morning.name, sub: walkSub(morning), note: data.infra && data.infra.toilets != null ? "🚻 코스 주변 공중화장실 표시됨" : null, bg: "#E9FAF4" } : indoorSlot1)
+      ? (useWalk(morning) ? { time: "09:30", emoji: morning.emoji, title: (isVagueWalk(morning) ? "아침 산책 · " : "가벼운 아침 산책 · ") + morning.name, sub: walkSub(morning, morning.barrierFree ? "♿ 무장애" : null), note: data.infra && data.infra.toilets != null ? "🚻 코스 주변 공중화장실 표시됨" : null, bg: "#E9FAF4" } : indoorSlot1)
       : w.outdoor === "morning"
       ? (useWalk(morning) ? { time: "08:30", emoji: morning.emoji, title: "이른 아침 산책 · " + morning.name, sub: walkSub(morning, "폭염 전 이른 시간"), note: w.tip, bg: "#FFF4E8" } : indoorSlot1)
       : indoorSlot1;
