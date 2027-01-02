@@ -47,7 +47,7 @@ const shortByDate = unstable_cache(async (base) => {
 
 /* 시도 실시간 PM2.5 등급 (1 좋음 ~ 4 매우 나쁨) - 첫 측정소가 점검 중이면 다음 측정소 */
 const pmGradeOf = unstable_cache(async (url) => {
-  const hit = (await getItems(url, 4000)).map((x) => Number(x.pm25Grade)).find((g) => g >= 1 && g <= 4);
+  const hit = (await getItems(url, 7000)).map((x) => Number(x.pm25Grade)).find((g) => g >= 1 && g <= 4);
   if (!hit) throw new Error("no-grade");
   return hit;
 }, ["live-pm"], { revalidate: 1800 });

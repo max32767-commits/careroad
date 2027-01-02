@@ -1469,7 +1469,7 @@ export default function CareRoadApp() {
                   ))}
                 </div>
                 <button
-                  onClick={() => { setTab("food"); setOpenId(topPick.id); loadDetail(topPick); loadShare(topPick); }}
+                  onClick={() => { setTab("food"); setCatFilter("전체"); setSafeOnly(false); setOpenId(topPick.id); loadDetail(topPick); loadShare(topPick); }}
                   style={{
                     width: "100%", height: 52, borderRadius: 18, border: "none",
                     background: C.primary, color: "#FFF",
